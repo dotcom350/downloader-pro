@@ -12,6 +12,9 @@ use crate::ytdlp;
 
 #[path = "app_views.rs"]
 mod views;
+#[path = "app_activity.rs"]
+mod activity;
+use activity::{Activity, Wipe};
 use eframe::egui::{self, Align2, Color32, RichText, Stroke, Vec2};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -374,9 +377,11 @@ fn browser_name(inc: &Incoming) -> String {
 #[derive(PartialEq, Clone, Copy)]
 enum OptTab {
     General,
+    Notices,
     Connection,
     Speed,
     Queue,
+    Data,
 }
 
 pub struct App {
@@ -459,6 +464,10 @@ pub struct App {
     helpers_checked: bool,
     /// They are being fetched on their own (not from the YouTube panel's button).
     helpers_auto: bool,
+    /// The floating activity window and what the extension sees.
+    activity: Activity,
+    /// "Delete all data".
+    wipe: Wipe,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -593,7 +602,12 @@ impl App {
         };
         let preview_dialog = std::env::var("DESCARGADOR_PREVIEW_DIALOG").ok().filter(|_| screenshot.is_some());
         let tray = if screenshot.is_none() { desktop::start_tray(cc.egui_ctx.clone()) } else { None };
-        let options = (preview_dialog.as_deref() == Some("settings")).then(|| (saved.settings.clone(), OptTab::General));
+        let options = match preview_dialog.as_deref() {
+            Some("settings") => Some((saved.settings.clone(), OptTab::General)),
+            Some("settings-notices") => Some((saved.settings.clone(), OptTab::Notices)),
+            Some("settings-data") => Some((saved.settings.clone(), OptTab::Data)),
+            _ => None,
+        };
         let scheduler = (preview_dialog.as_deref() == Some("scheduler")).then(|| saved.settings.clone());
         App {
             pal,
@@ -662,6 +676,8 @@ impl App {
             started: Instant::now(),
             helpers_checked: false,
             helpers_auto: false,
+            activity: Activity::default(),
+            wipe: Wipe::asked(preview_dialog.as_deref() == Some("wipe")),
         }
     }
 
@@ -1036,6 +1052,7 @@ impl App {
         };
         let job = engine::start(d, cfg, limiter);
         self.jobs.insert(id, job);
+        self.activity.started();
         self.speeds.insert(id, Speed { t: Instant::now(), bytes: 0, rate: 0.0 });
         self.dirty = true;
     }
@@ -1412,15 +1429,21 @@ impl App {
             self.jobs.remove(&id);
             self.speeds.remove(&id);
             self.dirty = true;
+            let s = &self.saved.settings;
+            let (notice, windows) = (s.finished_popup, s.windows_notice || (!s.finished_popup && self.in_background));
             match status {
                 Status::Complete => {
-                    if self.in_background {
+                    self.activity.ended(id, true, notice);
+                    if windows {
                         desktop::notify(t("notify.completed"), &name);
                     }
                     self.toast(tf!("toast.completed", name = name), Tone::Success)
                 }
-                Status::Error(e) => self.toast(tf!("toast.failed", name = name, error = render(&e)), Tone::Danger),
-                _ => {}
+                Status::Error(e) => {
+                    self.activity.ended(id, false, notice);
+                    self.toast(tf!("toast.failed", name = name, error = render(&e)), Tone::Danger)
+                }
+                _ => self.activity.ended(id, false, false),
             }
         }
     }
@@ -1480,6 +1503,12 @@ impl App {
     fn save_now(&mut self) {
         if self.demo || self.screenshot.is_some() {
             return;
+        }
+        if self.wipe.done {
+            if !self.dirty {
+                return;
+            }
+            self.wipe.done = false;
         }
         for (id, job) in &self.jobs {
             let segs = job.segments();
@@ -1782,7 +1811,7 @@ impl App {
                 match self.add_downloads(&q.dlg, true) {
                     Ok(()) => {
                         self.dirty = true;
-                        if self.in_background {
+                        if self.in_background && !self.saved.settings.progress_popup {
                             let name = if q.dlg.name.contains("%(") { q.page_title.clone() } else { q.dlg.name.clone() };
                             desktop::notify(t("quick.started"), &name);
                         }
@@ -1818,14 +1847,20 @@ impl App {
         let mut new_theme = None;
         let current_lang = i18n::lang();
         let current_theme = self.saved.settings.theme;
-        theme::dialog(ctx, &p, "settings_dialog", 640.0, &mut open, |ui| {
+        let has_uninstaller = Self::uninstaller().is_some();
+        let data_folder = data_dir();
+        let mut wipe_asked = false;
+        let mut uninstall_asked = false;
+        theme::dialog(ctx, &p, "settings_dialog", 740.0, &mut open, |ui| {
             theme::dialog_title(ui, &p, t("settings.title"), None);
             ui.horizontal_wrapped(|ui| {
                 for (tb, label) in [
                     (OptTab::General, t("settings.tab_general")),
+                    (OptTab::Notices, t("settings.tab_notices")),
                     (OptTab::Connection, t("settings.tab_connection")),
                     (OptTab::Speed, t("settings.tab_speed")),
                     (OptTab::Queue, t("settings.tab_queue")),
+                    (OptTab::Data, t("settings.tab_data")),
                 ] {
                     if theme::pill(ui, &p, tab == tb, label, 38.0).clicked() {
                         tab = tb;
@@ -1904,6 +1939,74 @@ impl App {
                         }
                     });
                 }
+                OptTab::Notices => {
+                    views::section_label(ui, &p, t("settings.while_downloading"));
+                    ui.horizontal(|ui| {
+                        theme::switch(ui, &p, &mut s.progress_popup, t("settings.progress_popup"));
+                        ui.label(t("settings.progress_popup"));
+                    });
+                    ui.label(RichText::new(t("settings.progress_popup_hint")).small().color(p.muted));
+                    ui.add_space(14.0);
+                    views::section_label(ui, &p, t("settings.when_finished"));
+                    ui.horizontal(|ui| {
+                        theme::switch(ui, &p, &mut s.finished_popup, t("settings.finished_popup"));
+                        ui.label(t("settings.finished_popup"));
+                    });
+                    ui.add_space(8.0);
+                    ui.add_enabled_ui(s.finished_popup, |ui| {
+                        ui.label(RichText::new(t("settings.close_after")).color(p.muted));
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for secs in CLOSE_CHOICES {
+                                let label = if secs == 0 { t("settings.close_never").to_string() } else { tf!("settings.close_secs", n = secs) };
+                                if theme::pill(ui, &p, s.popup_close_secs == secs, &label, 34.0).clicked() {
+                                    s.popup_close_secs = secs;
+                                }
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        theme::switch(ui, &p, &mut s.windows_notice, t("settings.windows_notice"));
+                        ui.label(t("settings.windows_notice"));
+                    });
+                    ui.add_space(14.0);
+                    views::section_label(ui, &p, t("settings.popup_corner"));
+                    ui.horizontal_wrapped(|ui| {
+                        for c in Corner::ALL {
+                            if theme::pill(ui, &p, s.popup_corner == c, c.label(), 34.0).clicked() {
+                                s.popup_corner = c;
+                            }
+                        }
+                    });
+                    ui.label(RichText::new(t("settings.popup_hint")).small().color(p.muted));
+                }
+                OptTab::Data => {
+                    views::section_label(ui, &p, t("data.where"));
+                    ui.label(RichText::new(data_folder.display().to_string()).monospace().small().color(p.muted));
+                    ui.add_space(6.0);
+                    if button(ui, &p, ButtonKind::Secondary, Some("folder-open"), t("data.open_folder"), data_folder.exists()).clicked() {
+                        open_path(&data_folder, false);
+                    }
+                    ui.add_space(18.0);
+                    views::section_label(ui, &p, t("data.delete_title"));
+                    ui.label(RichText::new(t("data.delete_body")).color(p.muted));
+                    ui.add_space(8.0);
+                    if button(ui, &p, ButtonKind::Danger, Some("trash"), t("data.delete_button"), true).clicked() {
+                        wipe_asked = true;
+                    }
+                    ui.add_space(18.0);
+                    views::section_label(ui, &p, t("data.uninstall_title"));
+                    if has_uninstaller {
+                        ui.label(RichText::new(t("data.uninstall_body")).color(p.muted));
+                        ui.add_space(8.0);
+                        if button(ui, &p, ButtonKind::Secondary, Some("x-circle"), t("data.uninstall_button"), true).clicked() {
+                            uninstall_asked = true;
+                        }
+                    } else {
+                        ui.label(RichText::new(t("data.not_installed")).color(p.muted));
+                    }
+                }
                 OptTab::Connection => {
                     views::section_label(ui, &p, t("settings.max_connections"));
                     connections_combo(ui, "opt_conn", &mut s.connections);
@@ -1944,6 +2047,12 @@ impl App {
                 }
             });
         });
+        if wipe_asked {
+            self.wipe.confirm = true;
+        }
+        if uninstall_asked {
+            self.start_uninstall();
+        }
         // Language and appearance apply (and are kept) right away.
         if let Some(l) = new_lang {
             self.set_language(l);
@@ -2199,7 +2308,7 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.add(theme::icon_image(icon, 18.0, fg));
-                    ui.add(egui::Label::new(RichText::new(tf!("browser.state_line", state = text, port = server::PORT)).color(fg)).wrap());
+                    ui.add(egui::Label::new(RichText::new(tf!("browser.state_line", state = text, port = server::port())).color(fg)).wrap());
                 });
             });
             ui.add_space(16.0);
@@ -2449,14 +2558,18 @@ impl eframe::App for App {
         self.fit_to_monitor(ctx);
         self.preview_add();
         self.sync_jobs();
+        self.run_wipe(ctx);
+        self.publish_status();
         self.check_clipboard();
         self.check_browser(ctx);
         self.run_scheduler();
         self.run_queue();
         self.keyboard(ctx);
 
-        // (A screenshot of the floating window draws it in place of the main one.)
-        if !(self.screenshot.is_some() && self.quick.is_some()) {
+        // (A screenshot of a floating window draws it in place of the main one.)
+        let floating_shot = self.screenshot.is_some()
+            && (self.quick.is_some() || std::env::var("DESCARGADOR_PREVIEW_DIALOG").as_deref() == Ok("activity"));
+        if !floating_shot {
             self.main_window(ctx);
         }
 
@@ -2464,6 +2577,7 @@ impl eframe::App for App {
         self.options_window(ctx);
         self.scheduler_window(ctx);
         self.delete_window(ctx);
+        self.wipe_window(ctx);
         self.about_window(ctx);
         self.help_window(ctx);
         self.browser_window(ctx);
@@ -2473,6 +2587,7 @@ impl eframe::App for App {
         self.show_toasts(ctx);
         self.quick_window(ctx);
         self.update_window(ctx);
+        self.activity_window(ctx);
 
         let closing = ctx.input(|i| i.viewport().close_requested());
         if closing && !self.quitting && self.tray.is_some() && self.saved.settings.run_in_background && self.screenshot.is_none() {

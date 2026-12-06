@@ -13,6 +13,12 @@ use std::time::{Duration, Instant};
 
 pub const PORT: u16 = 47321;
 
+/// The port in use: `PORT`, or `DESCARGADOR_PORT` for tests (so a test copy
+/// never meets the copy the person has open).
+pub fn port() -> u16 {
+    std::env::var("DESCARGADOR_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(PORT)
+}
+
 #[derive(Clone, Debug)]
 pub struct Incoming {
     pub url: String,
@@ -31,6 +37,9 @@ pub struct Bridge {
     prefs: Mutex<(String, String)>,
     show: AtomicBool,
     quit: AtomicBool,
+    /// The downloads in progress and the ones that ended during this run,
+    /// as JSON for the extension (`GET /status`).
+    status: Mutex<String>,
 }
 
 impl Bridge {
@@ -51,6 +60,9 @@ impl Bridge {
     pub fn take_quit(&self) -> bool {
         self.quit.swap(false, Ordering::AcqRel)
     }
+    pub fn set_status(&self, json: String) {
+        *self.status.lock().unwrap() = json;
+    }
     fn touch(&self) {
         *self.last_contact.lock().unwrap() = Some(Instant::now());
     }
@@ -61,7 +73,7 @@ impl Bridge {
 pub const CONTACT_WINDOW: Duration = Duration::from_secs(15 * 60);
 
 pub fn start(ctx: egui::Context, bridge: Arc<Bridge>) -> Option<Receiver<Incoming>> {
-    let listener = TcpListener::bind(("127.0.0.1", PORT)).ok()?;
+    let listener = TcpListener::bind(("127.0.0.1", port())).ok()?;
     Some(serve(listener, ctx, bridge))
 }
 
@@ -176,6 +188,15 @@ fn handle(mut s: TcpStream, tx: &Sender<Incoming>, ctx: &egui::Context, bridge: 
             let _ = tx.send(Incoming { url, title: text("title"), page: text("page"), kind: text("type") });
             ctx.request_repaint();
             respond(&mut s, 200, r#"{"ok":true}"#);
+        }
+        // The extension shows how far the downloads have got. Same rules as
+        // /add, so a web page can't read the list.
+        ("GET", "/status") => {
+            if !marked || !from_extension {
+                return respond(&mut s, 403, r#"{"ok":false}"#);
+            }
+            let body = bridge.status.lock().unwrap().clone();
+            respond(&mut s, 200, if body.is_empty() { r#"{"downloads":[]}"# } else { &body })
         }
         // Another copy of the app (started a second time) or the installer.
         // Same rules as /add: marked, and not from a web page.

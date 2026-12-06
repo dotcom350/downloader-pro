@@ -36,7 +36,7 @@ pub fn autostart_command(exe: &Path) -> String {
 pub fn hand_over_to_running(show: bool) -> bool {
     use std::io::{Read, Write};
     let ask = |path: &str| -> Option<String> {
-        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], crate::server::PORT));
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], crate::server::port()));
         let mut s = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400)).ok()?;
         let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(1500)));
         let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Descargador: 1\r\nConnection: close\r\n\r\n");

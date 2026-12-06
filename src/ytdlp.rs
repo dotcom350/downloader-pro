@@ -148,6 +148,9 @@ fn with_runtime(cmd: &mut Command) {
     // Through a pipe on Windows yt-dlp would otherwise write in the system's
     // code page (titles with accents aren't valid UTF-8 then).
     cmd.args(["--encoding", "utf-8"]);
+    // Its cache stays in the app's folder (deleted with the app's data),
+    // not in the user's profile.
+    cmd.arg("--cache-dir").arg(helpers_dir().join("cache"));
 }
 
 /// Hands over every line of a pipe until it closes, whatever bytes it holds.
@@ -210,6 +213,8 @@ pub fn ffmpeg_path() -> Option<PathBuf> {
 fn command(program: &Path) -> Command {
     #[allow(unused_mut)]
     let mut c = Command::new(program);
+    // Deno (run by yt-dlp) keeps its cache in the app's folder too.
+    c.env("DENO_DIR", helpers_dir().join("deno-cache"));
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;

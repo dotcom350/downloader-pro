@@ -7,7 +7,7 @@
 <script src="i18n.js"></script>
 <link rel="stylesheet" href="ui.css">
 <style>
-  body { width: 384px; }
+  body { width: 384px; overflow-x: hidden; }
   header { display: flex; align-items: center; gap: 10px; padding: 16px 16px 14px; }
   header .brand { flex: 1; min-width: 0; }
   main { padding: 0 12px 4px; }
@@ -32,6 +32,18 @@
   #msg.bad { display: flex; background: var(--bad-bg); color: var(--bad); }
   footer { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 14px; margin-top: 12px; border-top: 1px solid var(--border); }
   footer .right { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 12px; }
+  #dls { margin-bottom: 14px; }
+  #dl-list li { display: block; padding: 10px 12px; }
+  #dl-list .row { display: flex; align-items: baseline; gap: 10px; }
+  #dl-list .n { flex: 1; min-width: 0; }
+  #dl-list .pc { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-text); }
+  #dl-list .bar { height: 6px; border-radius: 3px; background: var(--divider); overflow: hidden; margin: 7px 0 5px; }
+  #dl-list .bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .4s; }
+  #dl-list li[data-state=complete] .bar i { background: var(--ok); }
+  #dl-list li[data-state=complete] .pc { color: var(--ok); }
+  #dl-list li[data-state=error] .bar i { background: var(--bad); }
+  #dl-list li[data-state=error] .pc, #dl-list li[data-state=error] .s { color: var(--bad); }
+  @media (prefers-reduced-motion: reduce) { #dl-list .bar i { transition: none; } }
 </style>
 </head>
 <body>
@@ -44,6 +56,10 @@
   </header>
   <main>
     <div id="banner" hidden></div>
+    <section id="dls" hidden aria-labelledby="h-dls">
+      <h2 id="h-dls" data-i18n="dl.title">Downloads</h2>
+      <div class="card list-card"><ul id="dl-list" aria-live="off"></ul></div>
+    </section>
     <h2 data-i18n="popup.on_this_page">On this page</h2>
     <div class="card list-card"><ul id="list" aria-labelledby=""></ul></div>
     <div id="msg" role="status" aria-live="polite"></div>

@@ -166,7 +166,8 @@ impl Setup {
             outcome: None,
             p: pal(dark),
             logo,
-            remove_data: false,
+            // Uninstalling deletes everything unless the box is cleared.
+            remove_data: page == Page::UninstallConfirm,
             uninstall_dir: dir,
             looks_dark: None,
             app_started: false,
@@ -518,6 +519,8 @@ impl Setup {
                 ui.label(RichText::new(self.uninstall_dir.display().to_string()).monospace().small().color(p.muted));
                 ui.add_space(14.0);
                 { let label = self.tx("uninstall.keep_data"); check(ui, &mut self.remove_data, label); }
+                ui.add_space(4.0);
+                ui.label(RichText::new(self.tx("uninstall.kept_files")).small().color(p.muted));
                 // (Screenshots show a made-up folder, so they skip this note.)
                 if !self.uninstall_dir.join(ops::APP_EXE).exists() && std::env::var_os("DESCARGADOR_SETUP_PREVIEW").is_none() {
                     ui.add_space(10.0);

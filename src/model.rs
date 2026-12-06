@@ -193,12 +193,48 @@ fn yes() -> bool {
     true
 }
 
+fn ten() -> u32 {
+    10
+}
+
 impl Download {
     pub fn part_path(&self) -> PathBuf {
         Path::new(&self.save_dir).join(format!("{}.part", self.file_name))
     }
     pub fn final_path(&self) -> PathBuf {
         Path::new(&self.save_dir).join(&self.file_name)
+    }
+    /// Files an unfinished download left behind: its own `.part`, and the
+    /// pieces the YouTube helper writes next to it (`name.f137.mp4.part`,
+    /// `name.mp4.ytdl`, `name.temp.mp4`...). Never a finished file.
+    pub fn leftovers(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if self.status == Status::Complete {
+            return out;
+        }
+        let part = self.part_path();
+        if part.is_file() {
+            out.push(part);
+        }
+        let stem = match self.file_name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() && e.len() <= 5 => s,
+            _ => self.file_name.as_str(),
+        };
+        if self.yt_format.is_some() && !stem.contains("%(") && !stem.trim().is_empty() {
+            let prefix = format!("{}.", sanitize(stem));
+            if let Ok(entries) = std::fs::read_dir(&self.save_dir) {
+                for e in entries.flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let temp = name.ends_with(".part") || name.contains(".part-Frag") || name.ends_with(".ytdl") || name.contains(".temp.");
+                    if temp && name.starts_with(&prefix) && e.path().is_file() {
+                        out.push(e.path());
+                    }
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
     }
     pub fn progress(&self) -> Option<f32> {
         match self.size {
@@ -207,6 +243,32 @@ impl Download {
         }
     }
 }
+
+/// Corner of the screen where the floating activity window appears.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Corner {
+    #[default]
+    BottomRight,
+    BottomLeft,
+    TopRight,
+    TopLeft,
+}
+
+impl Corner {
+    pub const ALL: [Corner; 4] = [Corner::BottomRight, Corner::BottomLeft, Corner::TopRight, Corner::TopLeft];
+    pub fn label(self) -> &'static str {
+        use crate::i18n::t;
+        match self {
+            Corner::BottomRight => t("corner.bottom_right"),
+            Corner::BottomLeft => t("corner.bottom_left"),
+            Corner::TopRight => t("corner.top_right"),
+            Corner::TopLeft => t("corner.top_left"),
+        }
+    }
+}
+
+/// How long the "finished" notice stays, in seconds (0: until it's closed).
+pub const CLOSE_CHOICES: [u32; 4] = [5, 10, 30, 0];
 
 /// Extra list columns the person can show (the list always has File, Size,
 /// Status, Last attempt and Actions).
@@ -260,6 +322,22 @@ pub struct Settings {
     /// The notice about running in the background was already shown once.
     #[serde(default)]
     pub background_hint_shown: bool,
+    /// A small floating window shows the downloads in progress while the
+    /// main window isn't in front.
+    #[serde(default = "yes")]
+    pub progress_popup: bool,
+    /// The same window says when a download finishes, with buttons to open
+    /// the file or its folder.
+    #[serde(default = "yes")]
+    pub finished_popup: bool,
+    #[serde(default)]
+    pub popup_corner: Corner,
+    /// Seconds the "finished" notice stays (0: until it's closed).
+    #[serde(default = "ten")]
+    pub popup_close_secs: u32,
+    /// Also a Windows notification when a download finishes.
+    #[serde(default)]
+    pub windows_notice: bool,
     /// Starting with Windows (kept in the Windows registry, not in this file;
     /// only carried here while Settings is being edited).
     #[serde(skip)]
@@ -289,6 +367,11 @@ impl Default for Settings {
             run_in_background: true,
             auto_update: true,
             background_hint_shown: false,
+            progress_popup: true,
+            finished_popup: true,
+            popup_corner: Corner::BottomRight,
+            popup_close_secs: 10,
+            windows_notice: false,
             autostart: false,
         }
     }
@@ -506,6 +589,35 @@ mod tests {
         assert!(fresh.downloads.is_empty());
         // Older files run in the background by default and keep category folders.
         assert!(s.settings.run_in_background && s.settings.fixed_dir.is_none());
+        // ...and get the floating progress window and "finished" notice.
+        assert!(s.settings.progress_popup && s.settings.finished_popup && !s.settings.windows_notice);
+        assert_eq!((s.settings.popup_corner, s.settings.popup_close_secs), (Corner::BottomRight, 10));
+    }
+
+    #[test]
+    fn leftovers_of_unfinished_downloads_never_include_finished_files() {
+        let dir = std::env::temp_dir().join(format!("dp-leftovers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["Clip.mp4", "Clip.f137.mp4.part", "Clip.f140.m4a.part-Frag3", "Clip.mp4.ytdl", "Clip.temp.mp4", "Other.mp4.part", "a.zip.part", "a.zip"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        let base = Download {
+            id: 1, url: "https://x.org/a.zip".into(), file_name: "a.zip".into(), name_fixed: false,
+            save_dir: dir.to_string_lossy().into_owned(), auto_dir: true, category: Category::General,
+            size: None, downloaded: 0, status: Status::Paused, resumable: None, segments: vec![],
+            connections: 8, in_queue: false, added: String::new(), last_try: String::new(),
+            description: String::new(), referer: String::new(), yt_format: None,
+        };
+        let names = |d: &Download| -> Vec<String> {
+            d.leftovers().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+        };
+        assert_eq!(names(&base), ["a.zip.part"]);
+        let yt = Download { file_name: "Clip.mp4".into(), yt_format: Some("bv*+ba".into()), ..base.clone() };
+        assert_eq!(names(&yt), ["Clip.f137.mp4.part", "Clip.f140.m4a.part-Frag3", "Clip.mp4.ytdl", "Clip.temp.mp4"]);
+        // A finished download leaves nothing to clean up.
+        assert!(Download { status: Status::Complete, ..yt }.leftovers().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

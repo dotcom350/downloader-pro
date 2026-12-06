@@ -123,6 +123,24 @@ async function ping() {
   return { state: "connected", version: j.version || "" };
 }
 
+// How far the downloads have got, as the app reports it (GET /status, same
+// mark as /add). Cached briefly: every tab with a tracked video and the popup
+// ask about once a second.
+let statusCache = { at: 0, data: null };
+async function appStatus() {
+  if (statusCache.data && Date.now() - statusCache.at < 800) return statusCache.data;
+  let data = { ok: false, downloads: [] };
+  try {
+    const r = await fetch(APP + "/status", { headers: { "X-Descargador": "1" }, cache: "no-store" });
+    if (r.ok) {
+      const j = await r.json();
+      data = { ok: true, downloads: Array.isArray(j.downloads) ? j.downloads : [] };
+    }
+  } catch (e) {}
+  statusCache = { at: Date.now(), data };
+  return data;
+}
+
 // Check in now and then while the browser is in use (at most once a minute).
 let lastCheckIn = 0;
 function checkIn() {
@@ -145,7 +163,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     } else if (msg.type === "ping") {
       reply(await ping());
     } else if (msg.type === "send") {
+      statusCache.at = 0;
       reply(await sendToApp(msg.item));
+    } else if (msg.type === "status") {
+      reply(await appStatus());
     }
   })();
   return true;

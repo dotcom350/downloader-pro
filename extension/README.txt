@@ -12,11 +12,15 @@ Use it:
 - Or click the extension icon to see everything detected in the tab, or
   right-click a link or video and choose "Download with Downloader Pro".
 - The link reaches the app, which shows its download window.
+- While it downloads, the button shows how far it has got (percent), and the
+  extension's popup lists the downloads with their progress (needs Downloader
+  Pro 1.4 or later). This can be turned off in the options.
 - Settings (language, theme, the button over videos and the connection
   status) are in the extension's options page. "Same as the app" follows the
   language and theme chosen in Downloader Pro.
 
-YouTube: the same button appears on video pages. Downloader Pro uses the free
+YouTube: on a video page the "Download" button sits under the video, next to
+Like and Share (the options page can put it over the video instead). Downloader Pro uses the free
 yt-dlp helper (and FFmpeg for HD) to download them; the app offers to install
 them if they are missing.
 
@@ -40,11 +44,15 @@ Cómo se usa:
 - O pulsa el icono de la extensión para ver todo lo detectado en la pestaña,
   o haz clic derecho en un enlace o vídeo y elige "Descargar con Downloader Pro".
 - El enlace llega a la aplicación, que muestra su ventana de descarga.
+- Mientras descarga, el botón muestra por dónde va (porcentaje) y la ventana
+  de la extensión lista las descargas con su progreso (necesita Downloader
+  Pro 1.4 o posterior). Se puede desactivar en las opciones.
 - La configuración (idioma, tema, botón sobre los vídeos y estado de la
   conexión) está en la página de opciones de la extensión. "Igual que la
   aplicación" sigue el idioma y el tema elegidos en Downloader Pro.
 
-YouTube: en la página de un vídeo aparece el mismo botón. Downloader Pro usa el
+YouTube: en la página de un vídeo el botón "Descargar" aparece debajo del vídeo,
+junto a "Me gusta" y "Compartir" (en las opciones se puede poner encima del vídeo). Downloader Pro usa el
 ayudante gratuito yt-dlp (y FFmpeg para la calidad HD) para bajarlo; si no
 los tienes, la aplicación te ofrece instalarlos.
 

@@ -55,6 +55,60 @@
   }
   check();
 
+  // Downloads in progress (and the ones that ended lately), as the app reports them.
+  const pct = (f) => new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: 0 }).format(f);
+  function dlLine(d) {
+    if (d.state === "complete") return t("dl.complete") + (d.total ? " · " + I.fmtSize(lang, d.total) : "");
+    if (d.state === "error") return t("dl.error");
+    if (d.state === "paused") return t("dl.paused");
+    if (d.state === "queued") return t("dl.queued");
+    if (d.state === "connecting") return t("dl.connecting");
+    const parts = [];
+    if (d.total) parts.push(t("dl.of", { done: I.fmtSize(lang, d.done) || "0 KB", total: I.fmtSize(lang, d.total) }));
+    else if (d.done) parts.push(I.fmtSize(lang, d.done));
+    if (d.speed > 0) parts.push(I.fmtSize(lang, d.speed) + "/s");
+    return parts.join(" · ");
+  }
+  function renderDownloads(list) {
+    const box = $("dls");
+    const ul = $("dl-list");
+    // In progress first, then what ended (newest first).
+    const order = { downloading: 0, connecting: 0, queued: 1, paused: 2, error: 3, complete: 4 };
+    list = list.slice().sort((a, b) => (order[a.state] ?? 5) - (order[b.state] ?? 5) || b.id - a.id).slice(0, 6);
+    box.hidden = !list.length;
+    ul.replaceChildren(
+      ...list.map((d) => {
+        const li = el("li");
+        li.dataset.state = d.state;
+        const row = el("div", "row");
+        const n = el("div", "n", d.name || d.url);
+        n.title = d.name || d.url;
+        const frac = d.state === "complete" ? 1 : typeof d.progress === "number" ? d.progress : null;
+        const right = d.state === "complete" ? "✓" : frac !== null && d.state !== "error" ? pct(frac) : "";
+        row.append(n, el("span", "pc", right));
+        const bar = el("div", "bar");
+        const fill = el("i");
+        fill.style.width = ((frac || 0) * 100).toFixed(1) + "%";
+        bar.appendChild(fill);
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-valuemin", "0");
+        bar.setAttribute("aria-valuemax", "100");
+        if (frac !== null) bar.setAttribute("aria-valuenow", String(Math.round(frac * 100)));
+        bar.setAttribute("aria-label", d.name || "");
+        li.append(row, bar, el("div", "s", dlLine(d)));
+        return li;
+      })
+    );
+  }
+  function pollDownloads() {
+    chrome.runtime.sendMessage({ type: "status" }, (r) => {
+      if (chrome.runtime.lastError || !r) return;
+      renderDownloads(r.ok ? r.downloads : []);
+    });
+  }
+  pollDownloads();
+  setInterval(pollDownloads, 1000);
+
   const toggle = $("showButton");
   toggle.checked = p.showButton;
   toggle.addEventListener("change", () => chrome.storage.sync.set({ showButton: toggle.checked }));

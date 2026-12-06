@@ -21,6 +21,8 @@
     $("lang").value = p.lang;
     $("theme").value = p.theme;
     $("showButton").checked = p.showButton;
+    $("ytPlace").value = p.ytPlace === "over" ? "over" : "below";
+    $("showProgress").checked = p.showProgress !== false;
     $("check").replaceChildren(icon("retry"), document.createTextNode(t("options.check_again")));
     $("version").textContent = "Downloader Pro " + chrome.runtime.getManifest().version;
     showState(lastState, p.appVersion);
@@ -65,6 +67,14 @@
   });
   $("showButton").addEventListener("change", async (e) => {
     await chrome.storage.sync.set({ showButton: e.target.checked });
+    saved();
+  });
+  $("ytPlace").addEventListener("change", async (e) => {
+    await chrome.storage.sync.set({ ytPlace: e.target.value });
+    saved();
+  });
+  $("showProgress").addEventListener("change", async (e) => {
+    await chrome.storage.sync.set({ showProgress: e.target.checked });
     saved();
   });
   $("check").addEventListener("click", check);

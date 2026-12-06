@@ -16,7 +16,9 @@ Además añade:
 - Vídeos por streaming (HLS, `.m3u8`).
 - YouTube, a través del ayudante gratuito yt-dlp.
 - Avisos cuando copias enlaces.
-- Una extensión propia para Chrome/Edge que detecta los vídeos de las webs y los envía a la aplicación.
+- Una extensión propia para Chrome/Edge que detecta los vídeos de las webs y los envía a la aplicación. En YouTube, su botón «Descargar» va debajo del vídeo, junto a «Me gusta» y «Compartir», y muestra por dónde va la descarga.
+- Una ventana flotante pequeña con el progreso mientras descarga, que al terminar avisa con botones para abrir el archivo o su carpeta (todo configurable).
+- «Borrar todos los datos» desde la propia app, y un desinstalador que lo quita todo.
 - Interfaz en **inglés y español**, con modo **claro, oscuro o como el sistema**.
 - Un **instalador para Windows** (por usuario, sin permisos de administrador) cuya primera pantalla es elegir el idioma.
 - Iconos de [Reicon](https://reicon.dev) y la fuente Inter.
@@ -75,9 +77,10 @@ Variables de entorno:
 | `DESCARGADOR_DATA_DIR=<carpeta>` | Usa otra carpeta de datos en lugar de `%APPDATA%\DescargadorModerno` (pruebas). |
 | `DESCARGADOR_LANG=en\|es` | Idioma si aún no hay uno guardado en los ajustes. |
 | `DESCARGADOR_RUN_KEY=<clave>` | Usa otra clave bajo `HKCU` en lugar de `…\CurrentVersion\Run` para el inicio con Windows (pruebas). |
+| `DESCARGADOR_PORT=<puerto>` | Escucha en otro puerto en lugar de 47321 (pruebas: así una copia de prueba nunca se cruza con la que tienes abierta; la extensión siempre usa 47321). |
 
 Solo junto con `--screenshot` (capturas de prueba):
-`DESCARGADOR_PREVIEW_THEME=light|dark`, `DESCARGADOR_PREVIEW_LANG=en|es`, `DESCARGADOR_PREVIEW_SIZE=<ancho>x<alto>`, `DESCARGADOR_PREVIEW_SCALE=1.5`, `DESCARGADOR_PREVIEW_EMPTY=1`, `DESCARGADOR_PREVIEW_DIALOG=settings|add|browser|scheduler|delete|quick` (`quick`: la ventana flotante, con `DESCARGADOR_PREVIEW_ADD` y `DESCARGADOR_PREVIEW_TITLE`), `DESCARGADOR_PREVIEW_ADD=<url>`, `DESCARGADOR_PREVIEW_LINK=<url>`, `DESCARGADOR_PREVIEW_BROWSER=1`.
+`DESCARGADOR_PREVIEW_THEME=light|dark`, `DESCARGADOR_PREVIEW_LANG=en|es`, `DESCARGADOR_PREVIEW_SIZE=<ancho>x<alto>`, `DESCARGADOR_PREVIEW_SCALE=1.5`, `DESCARGADOR_PREVIEW_EMPTY=1`, `DESCARGADOR_PREVIEW_DIALOG=settings|settings-notices|settings-data|add|browser|scheduler|delete|about|wipe|quick|activity` (`quick`: la ventana flotante de descarga, con `DESCARGADOR_PREVIEW_ADD` y `DESCARGADOR_PREVIEW_TITLE`; `activity`: la ventana de progreso con el aviso de terminada), `DESCARGADOR_PREVIEW_ADD=<url>`, `DESCARGADOR_PREVIEW_LINK=<url>`, `DESCARGADOR_PREVIEW_BROWSER=1`.
 
 ---
 
@@ -93,6 +96,7 @@ app/
 │   ├── main.rs        arranque, idioma inicial, opciones de línea de órdenes
 │   ├── app.rs         estado, acciones, diálogos y bucle de cada fotograma
 │   ├── app_views.rs   ventana principal: panel lateral, cabecera, portada, tarjetas, filtros, tabla, detalles, barra de estado
+│   ├── app_activity.rs ventana de actividad (progreso y aviso al terminar), /status para la extensión, «Borrar todos los datos»
 │   ├── theme.rs       tokens de diseño (colores, espacios, radios), fuentes Inter, iconos, controles propios
 │   ├── i18n.rs        textos en inglés/español (locales/*.json), formatos de números y fechas
 │   ├── model.rs       datos guardados: descargas, ajustes (incluido idioma y tema), categorías
@@ -128,7 +132,7 @@ app/
 | Lista de descargas y ajustes (idioma y tema incluidos) | `%APPDATA%\DescargadorModerno\datos.json` (se escribe a un `.tmp` y luego se renombra) |
 | Extensión del navegador lista para cargar | `%APPDATA%\Downloader Pro\Extension\` (antes de la 1.3 era `%APPDATA%\DescargadorModerno\extension-navegador\`; si existe, se sigue actualizando para no romper una extensión ya cargada desde ahí) |
 | Actualizaciones descargadas | `%APPDATA%\DescargadorModerno\updates\` (el instalador nuevo y `update.log`; se limpia tras actualizar) |
-| Ayudantes yt-dlp / FFmpeg | `%APPDATA%\DescargadorModerno\ayudantes\` |
+| Ayudantes yt-dlp / FFmpeg / Deno y su caché | `%APPDATA%\DescargadorModerno\ayudantes\` (la caché de yt-dlp en `cache\` y la de Deno en `deno-cache\`, para no dejar nada en tu perfil) |
 | Archivos descargados | `%USERPROFILE%\Downloads\Downloader Pro\` y una subcarpeta por categoría |
 | Descargas a medias | junto al destino, con extensión `.part` |
 | Registro (solo usuario actual) | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\DownloaderPro` (Aplicaciones instaladas) y `HKCU\Software\DownloaderPro` |
@@ -184,7 +188,7 @@ YouTube envía la imagen y el sonido por separado, así que la app usa tres comp
 - **FFmpeg** (compilaciones del proyecto yt-dlp), para unir imagen y sonido en un `.mp4`. Si ya está en el `PATH`, se usa ese.
 - **Un motor JavaScript.** yt-dlp lo necesita para desbloquear los formatos de YouTube; sin él, YouTube rechaza las mejores calidades con 403 o solo ofrece imágenes. Se usa **Deno** propio (de su versión oficial de GitHub) o, si el equipo ya tiene Deno, Node o Bun, ese, y entonces no se descarga nada. Se le pasa a yt-dlp con `--js-runtimes`.
 
-Cada orden de yt-dlp lleva además `--extractor-retries 5 --socket-timeout 30`, para aguantar conexiones con YouTube que se cortan, y `--encoding utf-8`. Sin esto último, yt-dlp escribe por la tubería en la página de códigos de Windows: un título con acentos no era UTF-8 válido, la app dejaba de leer, la tubería se cerraba y la descarga fallaba con «[Errno 22] Invalid argument». Ahora además la app lee la salida byte a byte (con `from_utf8_lossy`) y nunca deja de leerla antes de que yt-dlp termine.
+Cada orden de yt-dlp lleva además `--extractor-retries 5 --socket-timeout 30`, para aguantar conexiones con YouTube que se cortan, y `--encoding utf-8`. Sin esto último, yt-dlp escribe por la tubería en la página de códigos de Windows: un título con acentos no era UTF-8 válido, la app dejaba de leer, la tubería se cerraba y la descarga fallaba con «[Errno 22] Invalid argument». Ahora además la app lee la salida byte a byte (con `from_utf8_lossy`) y nunca deja de leerla antes de que yt-dlp termine. Desde la 1.4, yt-dlp recibe `--cache-dir ayudantes\cache` y Deno `DENO_DIR=ayudantes\deno-cache`: sus cachés quedan dentro de la carpeta de la app y se borran con «Borrar todos los datos».
 
 - **`info()`.** Ejecuta `yt-dlp -J` y construye la lista de calidades: 4K, 2K, HD… y «Solo el sonido» (m4a). Sin FFmpeg solo ofrece formatos con imagen y sonido juntos (calidades bajas).
 - **`run()`.**
@@ -199,6 +203,7 @@ Cada orden de yt-dlp lleva además `--extractor-retries 5 --socket-timeout 30`, 
   - `GET /ping` responde si la aplicación está abierta.
   - `POST /add` recibe un JSON `{url, title, page, type}`.
   - `GET /show` y `GET /quit`: otra copia de la app pide mostrar la ventana; el instalador pide cerrar la app antes de actualizarla. Mismas reglas que `/add`.
+  - `GET /status`: las descargas en curso (o en la cola en marcha) y las que terminaron en la última media hora, como `{"downloads":[{id, name, url, page, state, progress, done, total, speed}]}`; `state` es `queued`, `connecting`, `downloading`, `paused`, `complete` o `error`. Lo usa la extensión para enseñar el progreso. Mismas reglas que `/add`, así que una página web no puede leer tu lista.
 - **Seguridad.** Solo se aceptan peticiones con la cabecera `X-Descargador` y que vengan de una extensión (cabecera `Origin` `chrome-extension://…`) o sin origen. Una página web normal no puede enviar enlaces. Las URL que no son `http(s)` se rechazan.
 - Cada enlace recibido abre una **ventana flotante pequeña** (no la ventana principal), siempre encima, en la esquina inferior derecha, aunque la app esté en segundo plano (§4.7):
   - nombre (del título de la página) y URL (con la URL completa al pasar el puntero);
@@ -213,10 +218,14 @@ Cada orden de yt-dlp lleva además `--extractor-retries 5 --socket-timeout 30`, 
 Funciona en Chrome, Edge, Brave y Opera (Manifest V3). Sus permisos no cambiaron con el rediseño.
 
 - **`i18n.js`.** Textos en inglés y español y la lógica de idioma y tema. Por defecto, «Igual que la aplicación»: el `/ping` de la app devuelve su idioma y tema, y la extensión los guarda en `chrome.storage.local`. También se puede elegir idioma (inglés/español) y tema (claro/oscuro/sistema) a mano. El nombre y la descripción de la tienda usan `_locales/`.
-- **`background.js`.** Vigila las respuestas de red y guarda por pestaña los vídeos, audios y listas HLS (descarta trozos de streaming y archivos de menos de 300 KB). Pone el número en el icono, mantiene traducido el menú contextual «Descargar con Downloader Pro», envía los enlaces a la app y comprueba la conexión (como mucho una vez por minuto). Al instalarse abre la página de bienvenida.
-- **`content.js`.** El botón «Descargar» (solo la palabra, en el idioma elegido) sobre cada vídeo o audio visible, con menú si hay varios archivos. Si hay 3 o más vídeos en pantalla, o el vídeo es pequeño, solo se ve un icono de descarga redondo en su esquina superior derecha. Además muestra los avisos («Enviado a Downloader Pro», «Downloader Pro no está abierto»…). Todo se dibuja en *shadow DOM* cerrado, con los colores del tema elegido.
-- **`popup.html/js`.** Estado de la conexión (Conectando, Conectado, Desconectado, App no disponible), aviso con «Reintentar» si la app no responde, lo detectado en la pestaña y el interruptor «Botón sobre los vídeos».
-- **`options.html/js`.** Bienvenida (`?welcome=1`), conexión, idioma, tema, el interruptor y cómo se usa.
+- **`background.js`.** Vigila las respuestas de red y guarda por pestaña los vídeos, audios y listas HLS (descarta trozos de streaming y archivos de menos de 300 KB). Pone el número en el icono, mantiene traducido el menú contextual «Descargar con Downloader Pro», envía los enlaces a la app y comprueba la conexión (como mucho una vez por minuto). Pregunta a la app el progreso (`/status`, guardado menos de un segundo para no repetir la pregunta). Al instalarse abre la página de bienvenida.
+- **`content.js`.**
+  - El botón «Descargar» (solo la palabra, en el idioma elegido) sobre cada vídeo o audio visible, con menú si hay varios archivos. Si hay 3 o más vídeos en pantalla, o el vídeo es pequeño, solo se ve un icono de descarga redondo en su esquina superior derecha. Si la esquina del vídeo sale de la pantalla al desplazarte, el botón se esconde (antes se quedaba flotando sobre la cabecera de la página).
+  - **YouTube:** en la página de un vídeo, el botón va **debajo del vídeo, junto a «Me gusta» y «Compartir»**, con el estilo de los botones de YouTube (claro u oscuro según YouTube) y el logo de la app; entonces el reproductor no lleva botón encima. YouTube cambia de vídeo sin cargar otra página (evento `yt-navigate-finish`) y redibuja esa fila: el botón se vuelve a colocar solo. Se puede volver al botón sobre el vídeo en las opciones.
+  - **Progreso:** después de enviar un vídeo, su botón muestra «Enviando…», «En Downloader Pro» (mientras eliges carpeta o calidad), el porcentaje con una barra de fondo, «En cola», «En pausa», «Descargado» o «Falló». En modo icono, el progreso es un anillo. Pregunta cada 1,5 s solo mientras sigue algo enviado y la pestaña está a la vista; al abrir una página también comprueba una vez si su vídeo ya se está descargando (por ejemplo, enviado desde el panel o el menú contextual). Los vídeos de YouTube se reconocen por su identificador, sea cual sea el enlace.
+  - Los avisos («Enviado a Downloader Pro», «Downloader Pro no está abierto»…). Todo se dibuja en *shadow DOM* cerrado, con los colores del tema elegido, y el HTML pasa por una política de *Trusted Types* propia (`downloader-pro`) para las páginas que la exigen, como YouTube.
+- **`popup.html/js`.** Estado de la conexión (Conectando, Conectado, Desconectado, App no disponible), aviso con «Reintentar» si la app no responde, **«Descargas»** (las que están en curso, con porcentaje, barra, tamaño y velocidad; también las de la cola y las terminadas hace poco; se actualiza cada segundo), lo detectado en la pestaña y el interruptor «Botón sobre los vídeos».
+- **`options.html/js`.** Bienvenida (`?welcome=1`), conexión, idioma, tema, el interruptor, **«En YouTube»** (botón debajo del vídeo o encima, y «Mostrar el progreso de la descarga en el botón») y cómo se usa.
 - **`ui.css`.** Los mismos tokens de color que la app, con soporte de alto contraste (`forced-colors`) y movimiento reducido.
 - **Instalación.** En `chrome://extensions` (o `edge://extensions`), activa el «Modo de desarrollador», pulsa «Cargar descomprimida» y elige `%APPDATA%\Downloader Pro\Extension`. Cada vez que la app arranca reescribe esa carpeta con la versión de la extensión que trae; el navegador la recarga al reiniciarse o con el botón ⟳ de su tarjeta en `chrome://extensions`. Ni la app ni el instalador instalan nada en el navegador por su cuenta. Carga esa carpeta y no `extension/` del código: la app añade allí las fuentes Inter y las licencias.
 
@@ -232,17 +241,20 @@ Funciona en Chrome, Edge, Brave y Opera (Manifest V3). Sus permisos no cambiaron
   - panel de detalles con progreso, cifras, conexiones y mapa de partes;
   - barra de estado con velocidad total, cola, programador y limitador.
 - **Adaptable:** el panel lateral se estrecha y pasa a solo iconos por debajo de 1060 px de ancho; la portada, las tarjetas y los detalles se compactan en ventanas bajas, y el contenido se desplaza si no cabe. Probado a 1536×960, 1280×800, 1000×700, 800×600 y al 150 % de escala.
-- **Idioma:** inglés y español (`locales/*.json`, 291 claves). Se elige en Configuración → General y se aplica al momento; números y fechas siguen el idioma (`700.00 MB` / `700,00 MB`, `Dec 4` / `04 dic`).
+- **Idioma:** inglés y español (`locales/*.json`, 370 claves). Se elige en Configuración → General y se aplica al momento; números y fechas siguen el idioma (`700.00 MB` / `700,00 MB`, `Dec 4` / `04 dic`).
 - **Tema:** Sistema, Claro u Oscuro. «Sistema» sigue a Windows; con alto contraste de Windows se usan bordes y foco reforzados.
 - **Accesibilidad:** todo se maneja con teclado (`Insert`/`Ctrl+N` añadir, `Supr` eliminar, `↑`/`↓` mover, `Intro` abrir o reanudar, `Ctrl+F` buscar), con foco visible, y los controles propios informan su nombre y estado a los lectores de pantalla. Los estados nunca dependen solo del color.
 - **Segundo plano** (`desktop.rs`):
   - Cerrar la ventana no cierra la app: se minimiza, sale de la barra de tareas y de Alt+Tab, y sigue descargando, recibiendo los enlaces del navegador y haciendo funcionar la cola y el programador. La primera vez lo avisa con una notificación. Se desactiva en Configuración → General → En segundo plano.
   - Icono en el área de notificación: clic para abrir la ventana; clic derecho → «Abrir Downloader Pro» / «Salir». «Salir» pausa las descargas activas, guarda y cierra de verdad.
   - Inicio con Windows en segundo plano (`--background`): lo activa el instalador y se cambia en Configuración → General.
-  - Con la ventana en segundo plano se avisa con una notificación al empezar una descarga desde la ventana flotante y al terminar cada descarga.
+  - **Ventana de actividad** (`app_activity.rs`): mientras hay descargas y la ventana principal no está delante (en segundo plano, minimizada o detrás de otra), aparece una ventana pequeña sin bordes, siempre encima, en una esquina de la pantalla. Tiene «Descargando N archivos», cada descarga con su barra, porcentaje, tamaño, velocidad y tiempo restante (hasta 4, y «y N más»), y los botones «Abrir Downloader Pro» y cerrar. Al terminar una descarga, **esa misma ventana** pasa a «Descarga terminada» con «Abrir» y «Ver en la carpeta» (o dice que no pudo terminar). Se cierra sola a los 10 s si no queda nada descargando, o con la ×; vuelve con la siguiente descarga. No aparece mientras está abierta la ventana flotante de descarga.
+  - **Configuración → Avisos:** ventana de progreso sí/no, aviso al terminar sí/no, cerrar el aviso a los 5, 10 o 30 s o dejarlo hasta cerrarlo, notificación de Windows además (sin el aviso propio, la notificación sale igual cuando la app está en segundo plano) y la esquina (abajo o arriba, derecha o izquierda).
+  - Con la ventana de progreso desactivada y la app en segundo plano, también se avisa con una notificación al empezar una descarga desde la ventana flotante.
   - Una sola copia: abrir el programa otra vez muestra la ventana de la que ya está abierta.
   - Detalle técnico: con egui, una ventana oculta deja de recibir fotogramas, así que la ventana principal se minimiza (no se oculta) y se le pone el estilo de ventana de herramientas. La ventana flotante es un *viewport* inmediato de egui.
-- **Diálogos:** Añadir URL (con YouTube), ventana flotante de descarga, Configuración (General, Conexión, Velocidad, Cola), Programador, Eliminar, «¿Cómo funciona?», «Conectar con el navegador» y Acerca de.
+- **Configuración → Datos:** dónde están los datos (con «Abrir carpeta»), **«Borrar todos los datos…»** y «Desinstalar Downloader Pro…» (abre el desinstalador de la instalación; en una copia sin instalar lo explica). «Borrar todos los datos» pregunta antes, detiene las descargas en curso (espera hasta 8 s a que paren) y borra: la lista y el historial, toda la configuración, los componentes de YouTube y sus cachés, las actualizaciones descargadas y las partes de las descargas sin terminar (`.part`, y los trozos de yt-dlp `nombre.f137.mp4.part`, `.ytdl`, `.temp.*`). Nunca toca un archivo terminado. La app sigue abierta como recién instalada (idioma del sistema, ajustes por defecto) y no vuelve a escribir `datos.json` hasta que cambias algo. La carpeta de la extensión no se borra aquí porque el navegador la está usando (la reescribe la app al arrancar); la quita el desinstalador.
+- **Diálogos:** Añadir URL (con YouTube), ventana flotante de descarga, ventana de actividad, Configuración (General, Avisos, Conexión, Velocidad, Cola, Datos), Programador, Eliminar, Borrar todos los datos, «¿Cómo funciona?», «Conectar con el navegador» y Acerca de.
 
 ### 4.8 Instalador (`installer/`)
 
@@ -259,7 +271,7 @@ Un solo programa hace de instalador y de desinstalador. Se instala **solo para e
 
 El idioma elegido se guarda en `datos.json` **solo si aún no hay uno**. La app lo lee al arrancar.
 
-**Desinstalar:** desde Configuración de Windows → Aplicaciones, o `uninstall.exe`. Se copia a `%TEMP%` para poder borrar su propia carpeta y luego se borra a sí mismo. Cierra la app si está abierta y quita programa, accesos, registro e inicio con Windows. Tu lista y tus ajustes solo se borran si marcas la casilla. Los archivos descargados nunca se tocan.
+**Desinstalar:** desde Configuración de Windows → Aplicaciones, o `uninstall.exe`. Se copia a `%TEMP%` para poder borrar su propia carpeta y luego se borra a sí mismo. Cierra la app si está abierta y quita programa, accesos, registro e inicio con Windows. La casilla «Borrar también todos los datos de Downloader Pro» viene **marcada**: borra además la carpeta de datos entera (lista, ajustes, componentes de YouTube y sus cachés, actualizaciones), las partes de las descargas sin terminar (las encuentra en `datos.json` antes de borrarlo) y la carpeta de la extensión. Si la desmarcas, todo eso se queda. Los archivos descargados por completo nunca se tocan. También se abre desde la app: Configuración → Datos → «Desinstalar Downloader Pro…».
 
 **Línea de órdenes** (código de salida: 0 bien, 1 falló y se deshizo, 2 cancelado):
 
@@ -317,9 +329,9 @@ uninstall.exe --uninstall [--silent] [--remove-data]
 
 ## 6. Pruebas
 
-`cargo test --workspace` ejecuta 25 pruebas:
+`cargo test --workspace` ejecuta 28 pruebas:
 
-- **App (19):**
+- **App (21):**
   - categorías por extensión y nombres a partir de URL;
   - enlaces copiados;
   - HLS;
@@ -329,12 +341,15 @@ uninstall.exe --uninstall [--silent] [--remove-data]
   - actualizaciones: comparación de versiones y lectura de la respuesta de GitHub (instalador y SHA-256);
   - que `en.json` y `es.json` tengan las mismas claves y marcadores, y que toda clave usada en el código exista;
   - formatos de números y fechas por idioma;
-  - lectura de ajustes antiguos sin idioma.
-- **Instalador (6):**
+  - lectura de ajustes antiguos sin idioma (y que reciben la ventana de progreso y el aviso al terminar);
+  - las partes de una descarga sin terminar (propias y de yt-dlp) sin incluir nunca un archivo terminado;
+  - «Borrar todos los datos»: borra la carpeta de datos y las partes, y conserva el archivo terminado.
+- **Instalador (7):**
   - textos completos en los dos idiomas;
   - códigos de idioma;
   - lectura del idioma de `datos.json`;
-  - que una instalación cancelada termine y no deje nada.
+  - que una instalación cancelada termine y no deje nada;
+  - que el desinstalador encuentre en `datos.json` las partes de las descargas sin terminar y no las terminadas.
 
 Comprobado a mano, con carpetas, accesos y clave de registro de prueba (nunca los reales):
 
@@ -344,6 +359,8 @@ Comprobado a mano, con carpetas, accesos y clave de registro de prueba (nunca lo
 - **Desinstalación:** por el camino real (copia temporal que se borra sola), con y sin `--remove-data`.
 - **Segundo plano** (con carpeta de datos y clave `Run` de prueba): arranque con `--background` (ventana minimizada, fuera de la barra de tareas), segunda copia que entrega y se cierra, enlace por `/add` que abre la ventana flotante en la esquina, clic en «Recordar esta carpeta» y «Descargar ahora» (archivo descargado de un servidor local y `fixed_dir` guardado), cerrar la ventana → segundo plano, clic en el icono → ventana, `/show` y `/quit`.
 - **Instalador con la app abierta:** instalación silenciosa (valor `Run` escrito, app arrancada en segundo plano), actualización con la app en segundo plano (se cierra y se vuelve a abrir), `--no-autostart` (quita el valor) y desinstalación con la app abierta (se cierra, se quita el valor).
+- **Ventana de actividad y `/status`** (copia de prueba con `DESCARGADOR_PORT`, carpeta de datos propia y un servidor local a 400 KB/s, con la app instalada abierta a la vez): la ventana aparece sin bordes abajo a la derecha con nombre, porcentaje, barra, tamaño y velocidad; al terminar pasa a «Descarga terminada» con «Abrir» y «Ver en la carpeta» y se cierra sola a los 10 s; `/status` da el progreso y responde 403 sin la cabecera o con un origen web.
+- **Extensión en YouTube de verdad** (Edge sin ventana, perfil temporal, solo esta extensión): el botón aparece debajo del vídeo junto a «Me gusta» y «Compartir» y el reproductor queda sin botón encima; con un `/status` simulado, el botón y el panel muestran el porcentaje, la cola y las terminadas.
 - **Capturas:** app, instalador y extensión en claro/oscuro e inglés/español (`docs/screenshots/`). Las de la extensión se hicieron con Edge sin ventana y un sustituto de las API `chrome.*`.
 
 ---
@@ -353,7 +370,7 @@ Comprobado a mano, con carpetas, accesos y clave de registro de prueba (nunca lo
 - No se pueden bajar vídeos protegidos (cifrados o con DRM) ni vídeos DASH (`.mpd`) fuera de YouTube.
 - Los vídeos de YouTube con restricción de edad o privados piden iniciar sesión, y la app no lo hace.
 - Las descargas HLS no se reanudan: vuelven a empezar.
-- La ventana flotante es una ventana secundaria de egui: los lectores de pantalla no ven sus controles (la ventana principal sí). «Más opciones» abre la ventana completa, que sí es accesible.
+- La ventana flotante de descarga y la de actividad son ventanas secundarias de egui: los lectores de pantalla no ven sus controles (la ventana principal sí). «Más opciones» y «Abrir Downloader Pro» llevan a la ventana completa, que sí es accesible.
 - Algunos valores del original son estimaciones (tiempo de espera 30 s, 10 reintentos, 1 archivo a la vez en la cola). Ver `MECHANICS.md`.
 - **Instalador:**
   - no está firmado, así que Windows puede avisar al abrirlo;
@@ -362,7 +379,9 @@ Comprobado a mano, con carpetas, accesos y clave de registro de prueba (nunca lo
 - **Extensión:**
   - se carga con «Cargar descomprimida» (no está en ninguna tienda);
   - «Igual que la aplicación» solo se actualiza cuando la extensión contacta con la app abierta;
-  - el menú del botón sobre los vídeos no se pudo capturar en pruebas automáticas (está en un *shadow DOM* cerrado).
+  - el menú del botón sobre los vídeos no se pudo capturar en pruebas automáticas (está en un *shadow DOM* cerrado);
+  - el botón de YouTube se coloca en la fila de botones de YouTube (`#top-level-buttons-computed`): si YouTube cambia su página, vuelve a salir el botón sobre el vídeo hasta adaptar la extensión;
+  - el progreso solo se ve con la app 1.4 o posterior (las anteriores no tienen `/status`).
 
 ---
 

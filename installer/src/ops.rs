@@ -503,6 +503,12 @@ pub fn uninstall(dir: &Path, remove_data: bool, places: &Places, lang: Lang, pro
     }
     if remove_data {
         progress.set("progress.remove_data", 0.85);
+        // The parts of unfinished downloads, next to where they were going.
+        for f in leftovers(&places.data_dir) {
+            if std::fs::remove_file(&f).is_err() && f.exists() {
+                problems.push(f.display().to_string());
+            }
+        }
         if places.data_dir.exists() && std::fs::remove_dir_all(&places.data_dir).is_err() {
             problems.push(places.data_dir.display().to_string());
         }
@@ -522,6 +528,63 @@ pub fn uninstall(dir: &Path, remove_data: bool, places: &Places, lang: Lang, pro
     };
     *progress.outcome.lock().unwrap() = Some(o.clone());
     o
+}
+
+/// Files the unfinished downloads in the app's list left behind: `name.part`,
+/// and the pieces the YouTube helper writes next to the file
+/// (`name.f137.mp4.part`, `name.mp4.ytdl`, `name.temp.mp4`...). The same rule
+/// as the app's `Download::leftovers`; finished files are never included.
+pub fn leftovers(data_dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(text) = std::fs::read_to_string(data_dir.join("datos.json")) else { return out };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return out };
+    let Some(list) = v.get("downloads").and_then(|d| d.as_array()) else { return out };
+    for d in list {
+        if d.get("status").and_then(|s| s.as_str()) == Some("Complete") {
+            continue;
+        }
+        let text = |k: &str| d.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let (dir, name) = (text("save_dir"), text("file_name"));
+        if dir.trim().is_empty() || name.trim().is_empty() {
+            continue;
+        }
+        let dir = PathBuf::from(dir);
+        let part = dir.join(format!("{name}.part"));
+        if part.is_file() {
+            out.push(part);
+        }
+        let stem = match name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() && e.len() <= 5 => s,
+            _ => name.as_str(),
+        };
+        let youtube = d.get("yt_format").is_some_and(|f| !f.is_null());
+        if youtube && !stem.contains("%(") && !stem.trim().is_empty() {
+            let prefix = format!("{}.", sanitize(stem));
+            for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let n = e.file_name().to_string_lossy().into_owned();
+                let temp = n.ends_with(".part") || n.contains(".part-Frag") || n.ends_with(".ytdl") || n.contains(".temp.");
+                if temp && n.starts_with(&prefix) && e.path().is_file() {
+                    out.push(e.path());
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The app's rule for file names (see `model::sanitize`).
+fn sanitize(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    s.trim().trim_end_matches('.').to_string()
 }
 
 /// After a successful install: open the app if asked; otherwise start it in
@@ -631,5 +694,32 @@ mod tests {
         assert!(!matches!(o, Outcome::Done { .. }), "{o:?}");
         assert!(recorded);
         assert!(!root.exists(), "a cancelled install left files behind");
+    }
+}
+
+#[cfg(test)]
+mod leftover_tests {
+    use super::*;
+
+    #[test]
+    fn uninstall_finds_the_parts_of_unfinished_downloads_only() {
+        let base = std::env::temp_dir().join(format!("dp-setup-leftovers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (data, files) = (base.join("data"), base.join("files"));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&files).unwrap();
+        for f in ["a.zip.part", "done.zip", "done.zip.part", "Clip.mp4", "Clip.f137.mp4.part", "Clip.mp4.ytdl", "Other.mp4.part"] {
+            std::fs::write(files.join(f), b"x").unwrap();
+        }
+        let dir = files.display().to_string();
+        let list = serde_json::json!({ "downloads": [
+            { "file_name": "a.zip", "save_dir": dir, "status": "Paused", "yt_format": null },
+            { "file_name": "done.zip", "save_dir": dir, "status": "Complete", "yt_format": null },
+            { "file_name": "Clip.mp4", "save_dir": dir, "status": { "Error": "x" }, "yt_format": "bv*+ba" },
+        ]});
+        std::fs::write(data.join("datos.json"), list.to_string()).unwrap();
+        let names: Vec<String> = leftovers(&data).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["Clip.f137.mp4.part", "Clip.mp4.ytdl", "a.zip.part"]);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
