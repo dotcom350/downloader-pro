@@ -1,0 +1,119 @@
+/* Downloader Pro extension pages (popup and settings): the app's design tokens. */
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: local("Inter"), local("Inter Regular"), url("fonts/Inter-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: local("Inter SemiBold"), url("fonts/Inter-SemiBold.ttf") format("truetype"); }
+
+:root {
+  color-scheme: light;
+  --bg: #F3F4FA; --surface: #FFFFFF; --surface-hi: #FFFFFF; --hover: #EDEFF7; --pressed: #E3E6F2;
+  --border: #E2E4ED; --divider: #ECEDF3; --text: #111218; --muted: #5F6374; --faint: #878B9C;
+  --accent: #253BFF; --accent-hover: #1F33F0; --accent-deep: #1420D8; --accent-text: #1B2FE0; --accent-soft: #E0E3FF;
+  --on-accent: #FFFFFF; --focus: #253BFF;
+  --ok: #0B6B37; --ok-bg: #D7F8E3; --ok-dot: #3ACB6C;
+  --warn: #8A4B00; --warn-bg: #FFEFCF;
+  --bad: #B42323; --bad-bg: #FFE2E2;
+  --shadow: 0 1px 2px rgba(17,18,24,.04), 0 8px 24px rgba(17,18,24,.06);
+  --r-card: 20px; --r-control: 12px; --r-pill: 999px;
+  --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --t: 150ms;
+}
+/* Before the saved choice is known, follow the browser. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #09090D; --surface: #17171F; --surface-hi: #20202A; --hover: #262631; --pressed: #2E2E3B;
+    --border: #32323E; --divider: #272731; --text: #F5F5FA; --muted: #ACADBD; --faint: #7D7E90;
+    --accent-hover: #3B4FFF; --accent-text: #9AA6FF; --accent-soft: #292655; --focus: #8C9BFF;
+    --ok: #5BE39A; --ok-bg: #123C29; --ok-dot: #34D67A; --warn: #FFC766; --warn-bg: #3B2A0C; --bad: #FF7F7F; --bad-bg: #4A171C;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #09090D; --surface: #17171F; --surface-hi: #20202A; --hover: #262631; --pressed: #2E2E3B;
+  --border: #32323E; --divider: #272731; --text: #F5F5FA; --muted: #ACADBD; --faint: #7D7E90;
+  --accent-hover: #3B4FFF; --accent-text: #9AA6FF; --accent-soft: #292655; --focus: #8C9BFF;
+  --ok: #5BE39A; --ok-bg: #123C29; --ok-dot: #34D67A; --warn: #FFC766; --warn-bg: #3B2A0C; --bad: #FF7F7F; --bad-bg: #4A171C;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+}
+@media (prefers-reduced-motion: reduce) { :root { --t: 0ms; } }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 400 13.5px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+button, select, input { font: inherit; color: inherit; }
+svg { display: block; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Brand header */
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand img { width: 40px; height: 40px; flex: none; }
+.brand .name { font-weight: 600; font-size: 16px; letter-spacing: -.01em; }
+.brand .sub { color: var(--muted); font-size: 12.5px; }
+
+/* Cards */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow); }
+
+/* Status chip */
+.chip { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border-radius: var(--r-pill);
+  font-size: 12.5px; font-weight: 600; background: var(--hover); color: var(--muted); white-space: nowrap; }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.chip[data-state="connected"] { background: var(--ok-bg); color: var(--ok); }
+.chip[data-state="connected"] .dot { background: var(--ok-dot); }
+.chip[data-state="disconnected"] { background: var(--warn-bg); color: var(--warn); }
+.chip[data-state="unavailable"] { background: var(--bad-bg); color: var(--bad); }
+.chip[data-state="connecting"] .dot { animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .chip .dot { animation: none !important; } }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 14px;
+  border-radius: var(--r-control); border: 1px solid transparent; cursor: pointer; font-weight: 600; font-size: 13px;
+  transition: background var(--t), border-color var(--t), filter var(--t); white-space: nowrap; }
+.btn svg { width: 17px; height: 17px; flex: none; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.primary:active { background: var(--accent-deep); }
+.btn.secondary { background: var(--surface-hi); border-color: var(--border); }
+.btn.secondary:hover { background: var(--hover); }
+.btn.ghost { background: transparent; color: var(--muted); }
+.btn.ghost:hover { background: var(--hover); color: var(--text); }
+.btn.icon { width: 36px; padding: 0; border-radius: 50%; }
+.btn:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Switch */
+.switch { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+.switch input { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 11px; margin: 0; flex: none;
+  background: var(--pressed); position: relative; cursor: pointer; transition: background var(--t); border: 1px solid var(--border); }
+.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform var(--t); }
+.switch input:checked { background: var(--accent); border-color: var(--accent); }
+.switch input:checked::after { transform: translateX(16px); }
+
+/* Select */
+.select { height: 38px; min-width: 200px; padding: 0 34px 0 12px; border-radius: var(--r-control); border: 1px solid var(--border);
+  background: var(--surface-hi) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23878B9C' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' d='m6 9l6 6l6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
+  appearance: none; -webkit-appearance: none; cursor: pointer; }
+.select:hover { background-color: var(--hover); }
+
+/* Banners and messages */
+.banner { display: flex; gap: 10px; padding: 12px 14px; border-radius: 16px; }
+.banner svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.banner.bad { background: var(--bad-bg); color: var(--bad); }
+.banner.warn { background: var(--warn-bg); color: var(--warn); }
+.banner b { display: block; font-weight: 600; }
+.banner p { margin: 2px 0 8px; }
+.note { color: var(--muted); font-size: 12.5px; }
+
+/* File-type tile */
+.tile { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex: none; color: #fff; position: relative; overflow: hidden; }
+.tile::before { content: ""; position: absolute; inset: 0 0 50% 0; background: rgba(255,255,255,.12); }
+.tile svg { width: 19px; height: 19px; position: relative; }
+.tile.video { background: #975CFF; }
+.tile.audio { background: #E24896; }
+.tile.yt { background: #E5383B; }
+.tile.hls { background: #253BFF; }
+
+@media (forced-colors: active) {
+  .chip, .btn, .card, .banner, .tile { border: 1px solid CanvasText; }
+  .switch input:checked { background: Highlight; }
+}

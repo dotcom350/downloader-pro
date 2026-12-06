@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "values": [
+    {"name": "default max connections", "group": "connections", "value": 8, "source": "function 0x4fe430"},
+    {"name": "connection choices", "group": "connections", "value": "1 2 4 8 16 24 32", "estimated": true},
+    {"name": "connection timeout", "group": "connections", "value": 30, "unit": "s", "estimated": true},
+    {"name": "retries per file", "group": "connections", "value": 10, "estimated": true},
+    {"name": "min split part", "group": "connections", "value": 256, "unit": "KiB", "estimated": true},
+    {"name": "restart connection on timeout", "group": "connections", "value": true, "source": "function 0x58d2e0 strings"},
+    {"name": "Compressed extensions", "group": "categories", "value": "zip rar r0* r1* arj gz sit sitx sea ace bz2 7z", "source": "function 0x4c87f0"},
+    {"name": "Documents extensions", "group": "categories", "value": "doc pdf ppt pps docx pptx", "source": "function 0x4c87f0"},
+    {"name": "Music extensions", "group": "categories", "value": "mp3 wav wma mpa ram ra aac aif m4a tsa", "source": "function 0x4c87f0"},
+    {"name": "Programs extensions", "group": "categories", "value": "exe msi", "source": "function 0x4c87f0"},
+    {"name": "Video extensions", "group": "categories", "value": "avi mpg mpe mpeg asf wmv mov qt rm mp4 flv m4v webm ogv ogg mkv ts tsv", "source": "function 0x4c87f0"},
+    {"name": "category subfolder per category", "group": "categories", "value": true, "source": "function 0x4c87f0"},
+    {"name": "queue files at same time max", "group": "queue", "value": 10, "source": "string 0x77b7b6"},
+    {"name": "queue files at same time default", "group": "queue", "value": 1, "estimated": true},
+    {"name": "speed limiter", "group": "speed", "value": "KBytes/sec", "source": "string 0x6b8ff8 / 0x783a80"},
+    {"name": "speed limit default", "group": "speed", "value": 1024, "unit": "KB/s", "estimated": true},
+    {"name": "time left format", "group": "ui", "value": "%d min %d sec", "source": "string 0x69fa90"}
+  ]
+}

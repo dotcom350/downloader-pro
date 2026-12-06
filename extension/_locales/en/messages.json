@@ -1,0 +1,5 @@
+{
+  "ext_name": { "message": "Downloader Pro - video detector" },
+  "ext_description": { "message": "Finds video and audio on web pages (YouTube too) and sends them to the Downloader Pro app." },
+  "action_title": { "message": "Downloader Pro" }
+}

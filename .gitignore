@@ -1,0 +1,16 @@
+# Build output
+/target/
+/dist/
+*.part
+
+# Old test captures and unused old logos (not part of the program)
+/shots/
+/assets/logo.svg
+/assets/png/logo*.png
+
+# Local editor / OS files
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store

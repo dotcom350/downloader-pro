@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Downloader Pro</title>
+<script src="i18n.js"></script>
+<link rel="stylesheet" href="ui.css">
+<style>
+  body { min-height: 100vh; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 36px 24px 48px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+  .brand img { width: 52px; height: 52px; }
+  .brand .name { font-size: 20px; }
+  h1 { font-size: 30px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 6px; }
+  .welcome { display: none; padding: 28px 30px; margin-bottom: 18px; border-radius: 24px; color: #fff;
+    background: radial-gradient(120% 140% at 100% 0%, #22DFFF 0%, rgba(34,223,255,0) 45%), linear-gradient(135deg, #253BFF 0%, #1420D8 60%, #974CFF 130%); }
+  .welcome.on { display: block; }
+  .welcome h1 { color: #fff; }
+  .welcome p { margin: 0; opacity: .92; max-width: 520px; font-size: 14.5px; }
+  section.card { padding: 22px 24px; margin-bottom: 16px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 14px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+  .row + .row { border-top: 1px solid var(--divider); }
+  .row label { font-weight: 500; }
+  .conn { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  ol { margin: 0; padding-left: 20px; }
+  ol li { margin: 6px 0; }
+  #saved { opacity: 0; transition: opacity var(--t); color: var(--ok); font-weight: 600; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+  #saved svg { width: 16px; height: 16px; }
+  #saved.on { opacity: 1; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">
+        <img src="icons/logo128.png" alt="">
+        <div><div class="name">Downloader Pro</div><div class="sub" data-i18n="app.subtitle">Video detector</div></div>
+      </div>
+      <span id="saved" role="status" aria-live="polite"></span>
+    </div>
+
+    <div class="welcome" id="welcome">
+      <h1 data-i18n="options.welcome_title">Welcome to Downloader Pro</h1>
+      <p data-i18n="options.welcome_body"></p>
+    </div>
+    <h1 id="title" data-i18n="options.title">Downloader Pro settings</h1>
+    <p class="note" style="margin:0 0 20px" data-i18n="options.follow_hint"></p>
+
+    <section class="card" aria-labelledby="h-conn">
+      <h2 id="h-conn" data-i18n="options.connection">Connection</h2>
+      <div class="conn">
+        <div>
+          <span class="chip" id="status" data-state="connecting" role="status" aria-live="polite"><span class="dot"></span><span class="label" data-i18n="state.connecting"></span></span>
+          <p class="note" id="conn-detail" style="margin:10px 0 0"></p>
+        </div>
+        <button class="btn secondary" id="check"></button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-look">
+      <h2 id="h-look" data-i18n="options.appearance">Language and appearance</h2>
+      <div class="row">
+        <label for="lang" data-i18n="options.language">Language</label>
+        <select class="select" id="lang">
+          <option value="app" data-i18n="options.follow_app"></option>
+          <option value="en">English</option>
+          <option value="es">Español</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="theme" data-i18n="options.theme">Theme</label>
+        <select class="select" id="theme">
+          <option value="app" data-i18n="options.follow_app"></option>
+          <option value="system" data-i18n="options.system"></option>
+          <option value="light" data-i18n="options.light"></option>
+          <option value="dark" data-i18n="options.dark"></option>
+        </select>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-pages">
+      <h2 id="h-pages" data-i18n="options.pages">On web pages</h2>
+      <label class="switch"><input type="checkbox" id="showButton" role="switch"><span data-i18n="options.show_button"></span></label>
+      <p class="note" style="margin:10px 0 0" data-i18n="options.show_button_hint"></p>
+    </section>
+
+    <section class="card" aria-labelledby="h-how">
+      <h2 id="h-how" data-i18n="options.how">How to use it</h2>
+      <ol>
+        <li data-i18n="options.how1"></li>
+        <li data-i18n="options.how2"></li>
+        <li data-i18n="options.how3"></li>
+      </ol>
+      <p class="note" style="margin:12px 0 0" data-i18n="options.limits"></p>
+    </section>
+    <p class="note" id="version" style="text-align:center"></p>
+  </div>
+  <script src="icons.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

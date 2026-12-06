@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Downloader Pro</title>
+<script src="i18n.js"></script>
+<link rel="stylesheet" href="ui.css">
+<style>
+  body { width: 384px; }
+  header { display: flex; align-items: center; gap: 10px; padding: 16px 16px 14px; }
+  header .brand { flex: 1; min-width: 0; }
+  main { padding: 0 12px 4px; }
+  #banner { margin: 0 4px 12px; }
+  h2 { margin: 4px 6px 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: none; }
+  ul { list-style: none; margin: 0; padding: 4px; max-height: 330px; overflow: auto; }
+  li { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-bottom: 1px solid var(--divider); }
+  li:last-child { border-bottom: 0; }
+  li .t { flex: 1; min-width: 0; }
+  li .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  li .s { color: var(--muted); font-size: 12px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li .btn { height: 34px; padding: 0 12px; }
+  .list-card { padding: 4px 0; }
+  .empty { text-align: center; padding: 26px 22px 24px; }
+  .empty .art { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; margin: 0 auto 12px; background: var(--accent-soft); color: var(--accent-text); }
+  .empty .art svg { width: 26px; height: 26px; }
+  .empty b { display: block; font-weight: 600; margin-bottom: 4px; }
+  .empty span { color: var(--muted); }
+  #msg { min-height: 0; margin: 10px 4px 0; display: none; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; font-weight: 600; font-size: 12.5px; }
+  #msg svg { width: 16px; height: 16px; flex: none; }
+  #msg.ok { display: flex; background: var(--ok-bg); color: var(--ok); }
+  #msg.bad { display: flex; background: var(--bad-bg); color: var(--bad); }
+  footer { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 14px; margin-top: 12px; border-top: 1px solid var(--border); }
+  footer .right { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 12px; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icons/logo48.png" alt="">
+      <div><div class="name">Downloader Pro</div><div class="sub" data-i18n="app.subtitle">Video detector</div></div>
+    </div>
+    <span class="chip" id="status" data-state="connecting" role="status" aria-live="polite"><span class="dot"></span><span class="label" data-i18n="state.connecting">Connecting…</span></span>
+  </header>
+  <main>
+    <div id="banner" hidden></div>
+    <h2 data-i18n="popup.on_this_page">On this page</h2>
+    <div class="card list-card"><ul id="list" aria-labelledby=""></ul></div>
+    <div id="msg" role="status" aria-live="polite"></div>
+  </main>
+  <footer>
+    <label class="switch"><input type="checkbox" id="showButton" role="switch"><span data-i18n="popup.toggle_button">Button over videos</span></label>
+    <div class="right">
+      <span id="version"></span>
+      <button class="btn ghost icon" id="settings" data-i18n-title="popup.settings" data-i18n-aria="popup.settings"></button>
+    </div>
+  </footer>
+  <script src="icons.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
