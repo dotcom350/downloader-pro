@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "descargador"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "arboard",
  "chrono",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "descargador-setup"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "eframe",
  "egui_extras",

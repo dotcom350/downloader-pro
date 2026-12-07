@@ -362,6 +362,19 @@ fn num(s: &str) -> Option<f64> {
     s.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// A name whose finished file doesn't exist yet: "Title", "Title (1)"...
+///
+/// yt-dlp doesn't download again when the finished file is already there
+/// ("has already been downloaded"): downloading the same video a second time
+/// kept the old file, picture format included. Pieces of an unfinished
+/// download (".part") don't count, so pausing and resuming keeps the name.
+fn free_stem(dir: &Path, stem: &str, ext: &str) -> String {
+    if !dir.join(format!("{stem}.{ext}")).exists() {
+        return stem.to_string();
+    }
+    (1..).map(|i| format!("{stem} ({i})")).find(|s| !dir.join(format!("{s}.{ext}")).exists()).unwrap()
+}
+
 /// Picture and sound joined by FFmpeg, up to `height` (or the best).
 ///
 /// YouTube also sends AV1 pictures inside .mp4 files, and Windows can't show
@@ -425,7 +438,8 @@ pub fn run(job: &Arc<Job>, d: &Download, cfg: &EngineCfg) {
         job.fail(crate::i18n::msg("err.create_folder", &[&e.to_string()]));
         return;
     }
-    let stem = {
+    let ext = if audio_only { "m4a" } else { "mp4" };
+    let plain = {
         let n = d.file_name.clone();
         let s = match n.rsplit_once('.') {
             Some((s, e)) if !s.is_empty() && e.len() <= 5 => s.to_string(),
@@ -434,14 +448,18 @@ pub fn run(job: &Arc<Job>, d: &Download, cfg: &EngineCfg) {
         if s == "%(title)s" {
             s
         } else {
-            // "%" means something to yt-dlp's file name pattern: keep it literal.
-            let s = sanitize(&s).replace('%', "%%");
-            if s.is_empty() { "video".to_string() } else { s }
+            let s = sanitize(&s);
+            let s = if s.is_empty() { "video".to_string() } else { s };
+            free_stem(Path::new(&save_dir), &s, ext)
         }
     };
-    let ext = if audio_only { "m4a" } else { "mp4" };
+    // "%" means something to yt-dlp's file name pattern: keep it literal.
+    let stem = if plain == "%(title)s" { plain.clone() } else { plain.replace('%', "%%") };
     {
         let mut info = job.info.lock().unwrap();
+        if plain != "%(title)s" {
+            info.file_name = format!("{plain}.{ext}");
+        }
         info.save_dir = save_dir.clone();
         info.category = category;
         info.resumable = Some(true);
@@ -773,6 +791,22 @@ mod tests {
         assert!(is_youtube("https://music.youtube.com/watch?v=x"));
         assert!(!is_youtube("https://notyoutube.com/watch"));
         assert!(!is_youtube("https://ejemplo.com/youtube.com/x.mp4"));
+    }
+
+    #[test]
+    fn a_second_download_of_the_same_video_gets_its_own_name() {
+        let dir = std::env::temp_dir().join(format!("dp-ytname-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(free_stem(&dir, "Clip", "mp4"), "Clip");
+        // Only pieces: a paused download keeps its name.
+        std::fs::write(dir.join("Clip.f137.mp4.part"), b"x").unwrap();
+        assert_eq!(free_stem(&dir, "Clip", "mp4"), "Clip");
+        std::fs::write(dir.join("Clip.mp4"), b"x").unwrap();
+        assert_eq!(free_stem(&dir, "Clip", "mp4"), "Clip (1)");
+        std::fs::write(dir.join("Clip (1).mp4"), b"x").unwrap();
+        assert_eq!(free_stem(&dir, "Clip", "mp4"), "Clip (2)");
+        assert_eq!(free_stem(&dir, "Clip", "m4a"), "Clip");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

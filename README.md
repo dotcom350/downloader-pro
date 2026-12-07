@@ -192,6 +192,7 @@ Cada orden de yt-dlp lleva además `--extractor-retries 5 --socket-timeout 30`, 
 
 - **`info()`.** Ejecuta `yt-dlp -J` y construye la lista de calidades: 4K, 2K, HD… y «Solo el sonido» (m4a). Sin FFmpeg solo ofrece formatos con imagen y sonido juntos (calidades bajas).
 - **Formato de la imagen.** YouTube también manda imagen **AV1** dentro de archivos .mp4, y Windows no la muestra sin un códec extra: el vídeo se oía pero no se veía. Desde la 1.4.1 cada calidad pide, en este orden: H.264 (`avc1`) de esa altura, VP9 de esa altura, H.264 o VP9 más bajos, y AV1 solo si no hay otra cosa; el sonido es AAC (m4a). Las calidades guardadas por versiones anteriores (en la cola o para reintentar) se pasan al orden nuevo al empezar.
+- **Mismo vídeo otra vez.** Si el archivo terminado ya existe, yt-dlp no descarga nada («has already been downloaded») y se quedaba el archivo viejo (con su imagen AV1). Desde la 1.4.2 la descarga nueva recibe su propio nombre, «Título (1).mp4»; los trozos de una descarga sin terminar no cuentan, así que pausar y reanudar conserva el nombre.
 - **`run()`.**
   1. Lanza yt-dlp con una plantilla de progreso propia (`PROG …`), `--print before_dl:NAME`, `--print before_dl:SIZES` y `--print after_move:FINAL`.
   2. Lee esas líneas para mostrar el progreso, el título real y la ruta final. `SIZES` da, antes de empezar, el tamaño de cada parte (imagen y sonido se bajan una detrás de otra): el porcentaje cuenta las dos desde el principio y no vuelve atrás al empezar el sonido. El tamaño de cada parte es el exacto que da yt-dlp al bajarla, si no el anunciado y, si tampoco hay, su estimación.
@@ -331,13 +332,13 @@ uninstall.exe --uninstall [--silent] [--remove-data]
 
 ## 6. Pruebas
 
-`cargo test --workspace` ejecuta 31 pruebas:
+`cargo test --workspace` ejecuta 32 pruebas:
 
-- **App (24):**
+- **App (25):**
   - categorías por extensión y nombres a partir de URL;
   - enlaces copiados;
   - HLS;
-  - YouTube: imagen H.264 o VP9 antes que AV1 (y paso de las calidades antiguas al orden nuevo), y porcentaje que cuenta imagen y sonido desde el principio;
+  - YouTube: imagen H.264 o VP9 antes que AV1 (y paso de las calidades antiguas al orden nuevo), nombre propio al bajar otra vez un vídeo que ya está en la carpeta, y porcentaje que cuenta imagen y sonido desde el principio;
   - el receptor local (acepta la extensión, rechaza páginas web, devuelve idioma y tema en `/ping`, `/show` y `/quit` solo con la cabecera y sin origen web);
   - la carpeta recordada (`fixed_dir`) para todas las categorías;
   - actualizaciones: comparación de versiones, lectura de la respuesta de GitHub (instalador y SHA-256) y novedades en el idioma de la app;
@@ -363,6 +364,7 @@ Comprobado a mano, con carpetas, accesos y clave de registro de prueba (nunca lo
 - **Instalador con la app abierta:** instalación silenciosa (valor `Run` escrito, app arrancada en segundo plano), actualización con la app en segundo plano (se cierra y se vuelve a abrir), `--no-autostart` (quita el valor) y desinstalación con la app abierta (se cierra, se quita el valor).
 - **Ventana de actividad y `/status`** (copia de prueba con `DESCARGADOR_PORT`, carpeta de datos propia y un servidor local a 400 KB/s, con la app instalada abierta a la vez): la ventana aparece sin bordes abajo a la derecha con nombre, porcentaje, barra, tamaño y velocidad; al terminar pasa a «Descarga terminada» con «Abrir» y «Ver en la carpeta» y se cierra sola a los 10 s; `/status` da el progreso y responde 403 sin la cabecera o con un origen web.
 - **YouTube con yt-dlp de verdad** (mismas opciones que la app): el vídeo que se oía sin imagen era AV1 a 480p; con el orden nuevo sale H.264 + AAC a 480p y a 1080p. En una descarga de imagen y sonido por separado, `SIZES` dio los dos tamaños (imagen `160`, sonido `140-5`) con los mismos identificadores que las líneas de progreso, así que el porcentaje sube de 0 a 100 % sin volver atrás.
+- **YouTube de principio a fin en la app** (copia de prueba con carpeta de datos y puerto propios; en la carpeta de destino ya estaba el mismo vídeo en AV1 con el mismo nombre; descarga programada con la calidad 144p guardada a la manera de la 1.4.0): la app bajó «Clip (1).mp4» en H.264 + AAC sin tocar el archivo viejo; `/status` dio el tamaño total (imagen + sonido) desde el primer dato y el porcentaje subió de 0 a 100 % sin volver atrás.
 - **Extensión en YouTube de verdad** (Edge sin ventana, perfil temporal, solo esta extensión): el botón aparece debajo del vídeo junto a «Me gusta» y «Compartir» y el reproductor queda sin botón encima; con un `/status` simulado, el botón y el panel muestran el porcentaje, la cola y las terminadas.
 - **Capturas:** app, instalador y extensión en claro/oscuro e inglés/español (`docs/screenshots/`). Las de la extensión se hicieron con Edge sin ventana y un sustituto de las API `chrome.*`.
 
