@@ -792,7 +792,7 @@ impl App {
                 egui::Frame::new().fill(p.surface_hi).corner_radius(10).inner_margin(10).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(&release.notes).small().color(p.muted)).wrap());
+                        ui.add(egui::Label::new(RichText::new(crate::update::notes_for(&release.notes, i18n::lang())).small().color(p.muted)).wrap());
                     });
                 });
             }

@@ -191,9 +191,10 @@ YouTube envía la imagen y el sonido por separado, así que la app usa tres comp
 Cada orden de yt-dlp lleva además `--extractor-retries 5 --socket-timeout 30`, para aguantar conexiones con YouTube que se cortan, y `--encoding utf-8`. Sin esto último, yt-dlp escribe por la tubería en la página de códigos de Windows: un título con acentos no era UTF-8 válido, la app dejaba de leer, la tubería se cerraba y la descarga fallaba con «[Errno 22] Invalid argument». Ahora además la app lee la salida byte a byte (con `from_utf8_lossy`) y nunca deja de leerla antes de que yt-dlp termine. Desde la 1.4, yt-dlp recibe `--cache-dir ayudantes\cache` y Deno `DENO_DIR=ayudantes\deno-cache`: sus cachés quedan dentro de la carpeta de la app y se borran con «Borrar todos los datos».
 
 - **`info()`.** Ejecuta `yt-dlp -J` y construye la lista de calidades: 4K, 2K, HD… y «Solo el sonido» (m4a). Sin FFmpeg solo ofrece formatos con imagen y sonido juntos (calidades bajas).
+- **Formato de la imagen.** YouTube también manda imagen **AV1** dentro de archivos .mp4, y Windows no la muestra sin un códec extra: el vídeo se oía pero no se veía. Desde la 1.4.1 cada calidad pide, en este orden: H.264 (`avc1`) de esa altura, VP9 de esa altura, H.264 o VP9 más bajos, y AV1 solo si no hay otra cosa; el sonido es AAC (m4a). Las calidades guardadas por versiones anteriores (en la cola o para reintentar) se pasan al orden nuevo al empezar.
 - **`run()`.**
-  1. Lanza yt-dlp con una plantilla de progreso propia (`PROG …`), `--print before_dl:NAME` y `--print after_move:FINAL`.
-  2. Lee esas líneas para mostrar el progreso, el título real y la ruta final.
+  1. Lanza yt-dlp con una plantilla de progreso propia (`PROG …`), `--print before_dl:NAME`, `--print before_dl:SIZES` y `--print after_move:FINAL`.
+  2. Lee esas líneas para mostrar el progreso, el título real y la ruta final. `SIZES` da, antes de empezar, el tamaño de cada parte (imagen y sonido se bajan una detrás de otra): el porcentaje cuenta las dos desde el principio y no vuelve atrás al empezar el sonido. El tamaño de cada parte es el exacto que da yt-dlp al bajarla, si no el anunciado y, si tampoco hay, su estimación.
   3. Al pulsar «Detener» cierra yt-dlp; `--continue` permite reanudar.
   4. Aplica el limitador de velocidad con `--limit-rate`.
 
@@ -292,11 +293,12 @@ uninstall.exe --uninstall [--silent] [--remove-data]
 - **Cómo se publica una versión:**
   1. Subir la versión en `Cargo.toml` e `installer/Cargo.toml`.
   2. Ejecutar `build-installer.ps1` (deja `dist\Downloader-Pro-Setup-<versión>.exe` y `dist\SHA256SUMS.txt`).
-  3. Crear una *release* con la etiqueta `v<versión>` y adjuntar esos dos archivos, por ejemplo: `gh release create v1.4.0 dist\Downloader-Pro-Setup-1.4.0.exe dist\SHA256SUMS.txt --notes "…"`.
+  3. Crear una *release* con la etiqueta `v<versión>` y adjuntar esos dos archivos, por ejemplo: `gh release create v1.4.1 dist\Downloader-Pro-Setup-1.4.1.exe dist\SHA256SUMS.txt --notes-file notas.md`.
+  4. Las novedades se escriben en dos apartados, `## Español` y `## English`. La app (desde la 1.4.1) muestra solo el del idioma elegido; si las notas no tienen esos títulos, las muestra enteras.
 - **Qué hace la app:**
   - 8 s después de arrancar, y luego cada 6 horas, consulta `api.github.com/repos/dotcom350/downloader-pro/releases/latest`. Solo envía un User-Agent genérico (`DownloaderPro-Updater/<versión>`), sin datos de la persona.
   - Si hay una versión mayor, **descarga el instalador sola** en segundo plano y comprueba su SHA-256 con el que publica GitHub (campo `digest` del archivo o `SHA256SUMS.txt`). Si no coincide, lo borra y no lo instala.
-  - Después muestra la ventana «Actualización disponible» con las novedades y los botones «Actualizar ahora», «Más tarde» y «Novedades». Si la app está en segundo plano, la ventana es flotante, en la esquina.
+  - Después muestra la ventana «Actualización disponible» con las novedades (en el idioma de la app) y los botones «Actualizar ahora», «Más tarde» y «Novedades». Si la app está en segundo plano, la ventana es flotante, en la esquina.
   - «Actualizar ahora» guarda la lista y ejecuta el instalador con `--silent --update`. El instalador cierra la app, la actualiza y la vuelve a abrir: con su ventana si estaba visible, o en segundo plano. Al arrancar, la app avisa «Actualizado a la versión X» (o de que no se pudo instalar) y borra el instalador.
   - Si la copia no se instaló con el instalador, o la versión no publica suma de comprobación, la ventana solo ofrece «Descargar», que abre la página de la versión.
   - «Más tarde» no vuelve a preguntar por esa versión hasta el siguiente arranque.
@@ -329,16 +331,16 @@ uninstall.exe --uninstall [--silent] [--remove-data]
 
 ## 6. Pruebas
 
-`cargo test --workspace` ejecuta 28 pruebas:
+`cargo test --workspace` ejecuta 31 pruebas:
 
-- **App (21):**
+- **App (24):**
   - categorías por extensión y nombres a partir de URL;
   - enlaces copiados;
   - HLS;
-  - YouTube;
+  - YouTube: imagen H.264 o VP9 antes que AV1 (y paso de las calidades antiguas al orden nuevo), y porcentaje que cuenta imagen y sonido desde el principio;
   - el receptor local (acepta la extensión, rechaza páginas web, devuelve idioma y tema en `/ping`, `/show` y `/quit` solo con la cabecera y sin origen web);
   - la carpeta recordada (`fixed_dir`) para todas las categorías;
-  - actualizaciones: comparación de versiones y lectura de la respuesta de GitHub (instalador y SHA-256);
+  - actualizaciones: comparación de versiones, lectura de la respuesta de GitHub (instalador y SHA-256) y novedades en el idioma de la app;
   - que `en.json` y `es.json` tengan las mismas claves y marcadores, y que toda clave usada en el código exista;
   - formatos de números y fechas por idioma;
   - lectura de ajustes antiguos sin idioma (y que reciben la ventana de progreso y el aviso al terminar);
@@ -360,6 +362,7 @@ Comprobado a mano, con carpetas, accesos y clave de registro de prueba (nunca lo
 - **Segundo plano** (con carpeta de datos y clave `Run` de prueba): arranque con `--background` (ventana minimizada, fuera de la barra de tareas), segunda copia que entrega y se cierra, enlace por `/add` que abre la ventana flotante en la esquina, clic en «Recordar esta carpeta» y «Descargar ahora» (archivo descargado de un servidor local y `fixed_dir` guardado), cerrar la ventana → segundo plano, clic en el icono → ventana, `/show` y `/quit`.
 - **Instalador con la app abierta:** instalación silenciosa (valor `Run` escrito, app arrancada en segundo plano), actualización con la app en segundo plano (se cierra y se vuelve a abrir), `--no-autostart` (quita el valor) y desinstalación con la app abierta (se cierra, se quita el valor).
 - **Ventana de actividad y `/status`** (copia de prueba con `DESCARGADOR_PORT`, carpeta de datos propia y un servidor local a 400 KB/s, con la app instalada abierta a la vez): la ventana aparece sin bordes abajo a la derecha con nombre, porcentaje, barra, tamaño y velocidad; al terminar pasa a «Descarga terminada» con «Abrir» y «Ver en la carpeta» y se cierra sola a los 10 s; `/status` da el progreso y responde 403 sin la cabecera o con un origen web.
+- **YouTube con yt-dlp de verdad** (mismas opciones que la app): el vídeo que se oía sin imagen era AV1 a 480p; con el orden nuevo sale H.264 + AAC a 480p y a 1080p. En una descarga de imagen y sonido por separado, `SIZES` dio los dos tamaños (imagen `160`, sonido `140-5`) con los mismos identificadores que las líneas de progreso, así que el porcentaje sube de 0 a 100 % sin volver atrás.
 - **Extensión en YouTube de verdad** (Edge sin ventana, perfil temporal, solo esta extensión): el botón aparece debajo del vídeo junto a «Me gusta» y «Compartir» y el reproductor queda sin botón encima; con un `/status` simulado, el botón y el panel muestran el porcentaje, la cola y las terminadas.
 - **Capturas:** app, instalador y extensión en claro/oscuro e inglés/español (`docs/screenshots/`). Las de la extensión se hicieron con Edge sin ventana y un sustituto de las API `chrome.*`.
 

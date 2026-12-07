@@ -303,6 +303,51 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// The language a notes heading names ("## Español", "## English", "### ES"...).
+fn heading_lang(line: &str) -> Option<crate::i18n::Lang> {
+    use crate::i18n::Lang;
+    let t = line.trim();
+    if !t.starts_with('#') {
+        return None;
+    }
+    let name = t.trim_start_matches('#').trim().trim_end_matches(':').to_lowercase();
+    match name.as_str() {
+        "español" | "espanol" | "spanish" | "es" => Some(Lang::Es),
+        "english" | "inglés" | "ingles" | "en" => Some(Lang::En),
+        _ => None,
+    }
+}
+
+/// The part of the release notes written in `lang`. Notes are split by
+/// headings such as "## Español" and "## English"; notes without them (or
+/// without that language) are shown whole.
+pub fn notes_for(notes: &str, lang: crate::i18n::Lang) -> String {
+    let mut sections: Vec<(crate::i18n::Lang, Vec<&str>)> = Vec::new();
+    let mut before: Vec<&str> = Vec::new();
+    for line in notes.lines() {
+        if let Some(l) = heading_lang(line) {
+            sections.push((l, Vec::new()));
+        } else if let Some(last) = sections.last_mut() {
+            last.1.push(line);
+        } else {
+            before.push(line);
+        }
+    }
+    let pick = sections
+        .iter()
+        .find(|(l, _)| *l == lang)
+        .or_else(|| sections.iter().find(|(l, _)| *l == crate::i18n::Lang::En))
+        .or(sections.first());
+    match pick {
+        Some((_, lines)) => {
+            let mut all: Vec<&str> = before;
+            all.extend(lines.iter().copied());
+            all.join("\n").trim().to_string()
+        }
+        None => notes.trim().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +359,18 @@ mod tests {
         assert!(!newer("1.2.0", "1.2.0"));
         assert!(!newer("1.1.9", "1.2.0"));
         assert!(newer("2", "1.9.9"));
+    }
+
+    #[test]
+    fn notes_follow_the_language() {
+        use crate::i18n::Lang;
+        let body = "## Español\r\n- Nuevo: algo\r\n- Corregido: otra cosa\r\n\r\n## English\r\n- New: something\r\n- Fixed: another thing";
+        assert_eq!(notes_for(body, Lang::Es), "- Nuevo: algo\n- Corregido: otra cosa");
+        assert_eq!(notes_for(body, Lang::En), "- New: something\n- Fixed: another thing");
+        // Without language headings the notes are shown as they are.
+        assert_eq!(notes_for("- Fixes\n- More", Lang::Es), "- Fixes\n- More");
+        // Only one language written: that one, whatever the app's language.
+        assert_eq!(notes_for("### English\n- New", Lang::Es), "- New");
     }
 
     #[test]

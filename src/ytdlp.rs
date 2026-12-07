@@ -299,14 +299,14 @@ fn qualities(formats: &[RawFormat], joiner: bool) -> Vec<Quality> {
             _ => format!("{h}p"),
         };
         let selector = if joiner {
-            format!("bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b")
+            joined_selector(Some(h))
         } else {
             format!("b[height<={h}]/b")
         };
         out.push(Quality { label: format!("{}{size_txt}", crate::i18n::tf!("yt.video_quality", quality = name)), selector, audio_only: false });
     }
     if out.is_empty() {
-        out.push(Quality { label: crate::i18n::t("yt.best").into(), selector: if joiner { "bv*+ba/b".into() } else { "b".into() }, audio_only: false });
+        out.push(Quality { label: crate::i18n::t("yt.best").into(), selector: if joiner { joined_selector(None) } else { "b".into() }, audio_only: false });
     }
     let a = if audio_size > 0.0 { format!(" · ~{}", crate::model::fmt_size(audio_size as u64)) } else { String::new() };
     out.push(Quality { label: format!("{}{a}", crate::i18n::t("yt.audio_only")), selector: "ba[ext=m4a]/ba/b".into(), audio_only: true });
@@ -362,10 +362,51 @@ fn num(s: &str) -> Option<f64> {
     s.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// Picture and sound joined by FFmpeg, up to `height` (or the best).
+///
+/// YouTube also sends AV1 pictures inside .mp4 files, and Windows can't show
+/// AV1 without an extra codec (the video plays with sound only). So H.264
+/// ("avc1") comes first, then VP9, and AV1 only when nothing else exists.
+/// Sound is AAC (m4a), which every player knows.
+fn joined_selector(height: Option<u32>) -> String {
+    let (exact, upto, single) = match height {
+        Some(h) => (format!("[height={h}]"), format!("[height<={h}]"), format!("b[height<={h}]/b")),
+        None => (String::new(), String::new(), "b".to_string()),
+    };
+    let mut out = Vec::new();
+    if height.is_some() {
+        out.push(format!("bv*{exact}[vcodec^=avc1]+ba[ext=m4a]"));
+        out.push(format!("bv*{exact}[vcodec^=vp]+ba[ext=m4a]"));
+    }
+    out.push(format!("bv*{upto}[vcodec^=avc1]+ba[ext=m4a]"));
+    out.push(format!("bv*{upto}[vcodec^=vp]+ba[ext=m4a]"));
+    out.push(format!("bv*{upto}[vcodec!^=av01]+ba"));
+    out.push(format!("bv*{upto}+ba"));
+    out.push(single);
+    out.join("/")
+}
+
+/// Choices saved by older versions picked any .mp4 picture, AV1 included.
+fn upgrade_selector(sel: &str) -> String {
+    if sel == "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b" || sel == "bv*+ba/b" {
+        return joined_selector(None);
+    }
+    if let Some(rest) = sel.strip_prefix("bv*[height<=") {
+        if let Some((h, tail)) = rest.split_once(']') {
+            if tail.starts_with("[ext=mp4]+ba[ext=m4a]/") {
+                if let Ok(h) = h.parse::<u32>() {
+                    return joined_selector(Some(h));
+                }
+            }
+        }
+    }
+    sel.to_string()
+}
+
 /// Best quality available: joined picture and sound with FFmpeg, one file without it.
 pub fn default_selector() -> String {
     if ffmpeg_path().is_some() {
-        "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b".into()
+        joined_selector(None)
     } else {
         "b".into()
     }
@@ -376,7 +417,7 @@ pub fn run(job: &Arc<Job>, d: &Download, cfg: &EngineCfg) {
         job.fail(crate::i18n::msg("err.ytdlp_missing", &[]));
         return;
     };
-    let selector = d.yt_format.clone().unwrap_or_else(default_selector);
+    let selector = d.yt_format.as_deref().map(upgrade_selector).unwrap_or_else(default_selector);
     let audio_only = selector.starts_with("ba");
     let category = if d.auto_dir { if audio_only { Category::Music } else { Category::Video } } else { d.category };
     let save_dir = if d.auto_dir { (cfg.base_dir_for)(category) } else { d.save_dir.clone() };
@@ -417,6 +458,8 @@ pub fn run(job: &Arc<Job>, d: &Download, cfg: &EngineCfg) {
         .args(["-f", &selector])
         .args(["--progress-template", "download:PROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(info.format_id)s"])
         .args(["--print", "before_dl:NAME %(title)s"])
+        // Size of each part (picture, sound) up front, for a real percentage.
+        .args(["--print", "before_dl:SIZES %(requested_formats.0.format_id)s %(requested_formats.0.filesize,requested_formats.0.filesize_approx)s %(requested_formats.1.format_id)s %(requested_formats.1.filesize,requested_formats.1.filesize_approx)s %(format_id)s %(filesize,filesize_approx)s"])
         .args(["--print", "after_move:FINAL %(filepath)s"])
         .args(["--concurrent-fragments", &d.connections.clamp(1, 16).to_string()])
         .arg("-o")
@@ -458,10 +501,10 @@ pub fn run(job: &Arc<Job>, d: &Download, cfg: &EngineCfg) {
         }
     });
 
-    // Picture and sound come one after the other: count both.
-    let mut finished_parts = 0u64; // bytes of streams already done
-    let mut current_id = String::new();
-    let mut current = (0u64, 0u64); // (downloaded, total) of the stream in progress
+    // Picture and sound come one after the other: the percentage counts both
+    // from the start, using the sizes yt-dlp announces before downloading.
+    let mut expected: Vec<(String, Option<u64>)> = Vec::new();
+    let mut streams: Vec<(String, u64, Option<u64>)> = Vec::new(); // (format, downloaded, total)
     let mut final_path: Option<PathBuf> = None;
     let mut last_error = String::new();
     let status = loop {
@@ -479,23 +522,19 @@ pub fn run(job: &Arc<Job>, d: &Download, cfg: &EngineCfg) {
                 if let Some(rest) = line.strip_prefix("PROG ") {
                     let p: Vec<&str> = rest.split_whitespace().collect();
                     let got = p.first().and_then(|s| num(s)).unwrap_or(0.0) as u64;
-                    let total = p.get(1).and_then(|s| num(s)).or_else(|| p.get(2).and_then(|s| num(s))).unwrap_or(0.0) as u64;
                     let id = p.get(3).unwrap_or(&"").to_string();
-                    if !current_id.is_empty() && id != current_id && got < current.0 {
-                        finished_parts += current.1.max(current.0);
-                    }
-                    current_id = id;
-                    current = (got, total);
-                    let downloaded = finished_parts + got;
+                    let (downloaded, size) = progress_of(&mut streams, &expected, &id, got, p.get(1).and_then(|s| num(s)), p.get(2).and_then(|s| num(s)));
                     job.streamed.store(downloaded, Ordering::Relaxed);
                     job.mark_streaming();
-                    if total > 0 {
-                        job.info.lock().unwrap().size = Some(finished_parts + total);
+                    if size > 0 {
+                        job.info.lock().unwrap().size = Some(size);
                     }
                     if let Some(c) = job.conns.lock().unwrap().get_mut(0) {
                         c.received = downloaded;
-                        c.state = if finished_parts > 0 { crate::i18n::msg("conn.yt_audio", &[]) } else { crate::i18n::msg("conn.yt_downloading", &[]) };
+                        c.state = if streams.len() > 1 { crate::i18n::msg("conn.yt_audio", &[]) } else { crate::i18n::msg("conn.yt_downloading", &[]) };
                     }
+                } else if let Some(rest) = line.strip_prefix("SIZES ") {
+                    expected = expected_sizes(rest);
                 } else if let Some(p) = line.strip_prefix("FINAL ") {
                     final_path = Some(PathBuf::from(p.trim()));
                 } else if let Some(t) = line.strip_prefix("NAME ") {
@@ -560,6 +599,53 @@ pub fn run(job: &Arc<Job>, d: &Download, cfg: &EngineCfg) {
         c.state = crate::i18n::msg("conn.done", &[]);
     }
     info.status = Status::Complete;
+}
+
+/// Reads "SIZES <id> <size> <id> <size> <id> <size>": the two parts of a
+/// joined download, or the single format (missing values are "NA").
+fn expected_sizes(rest: &str) -> Vec<(String, Option<u64>)> {
+    let t: Vec<&str> = rest.split_whitespace().collect();
+    let get = |i: usize| t.get(i).copied().filter(|v| *v != "NA" && !v.is_empty());
+    let size = |i: usize| get(i).and_then(num).map(|v| v as u64);
+    let mut out = Vec::new();
+    if get(0).is_some() {
+        for i in [0, 2] {
+            if let Some(id) = get(i) {
+                out.push((id.to_string(), size(i + 1)));
+            }
+        }
+    } else if let Some(id) = get(4) {
+        out.push((id.to_string(), size(5)));
+    }
+    out
+}
+
+/// Updates the part `id` and returns (downloaded, total) for the whole video.
+/// A part's size is, in order: the exact size yt-dlp reports while
+/// downloading, the size announced up front, or yt-dlp's running estimate.
+fn progress_of(
+    streams: &mut Vec<(String, u64, Option<u64>)>,
+    expected: &[(String, Option<u64>)],
+    id: &str,
+    got: u64,
+    exact: Option<f64>,
+    estimate: Option<f64>,
+) -> (u64, u64) {
+    let announced = expected.iter().find(|e| e.0 == id).and_then(|e| e.1);
+    let total = exact.map(|v| v as u64).filter(|v| *v > 0).or(announced).or(estimate.map(|v| v as u64).filter(|v| *v > 0));
+    match streams.iter_mut().find(|s| s.0 == id) {
+        Some(s) => {
+            s.1 = got;
+            if total.is_some() {
+                s.2 = total;
+            }
+        }
+        None => streams.push((id.to_string(), got, total)),
+    }
+    let downloaded: u64 = streams.iter().map(|s| s.1).sum();
+    let mut size: u64 = streams.iter().map(|s| s.2.unwrap_or(0).max(s.1)).sum();
+    size += expected.iter().filter(|e| !streams.iter().any(|s| s.0 == e.0)).filter_map(|e| e.1).sum::<u64>();
+    (downloaded, size)
 }
 
 // ---------------------------------------------------------------- installing the helpers
@@ -687,6 +773,33 @@ mod tests {
         assert!(is_youtube("https://music.youtube.com/watch?v=x"));
         assert!(!is_youtube("https://notyoutube.com/watch"));
         assert!(!is_youtube("https://ejemplo.com/youtube.com/x.mp4"));
+    }
+
+    #[test]
+    fn windows_friendly_pictures_come_first() {
+        let s = joined_selector(Some(720));
+        assert!(s.starts_with("bv*[height=720][vcodec^=avc1]+ba[ext=m4a]/"), "{s}");
+        assert!(s.find("vcodec^=vp").unwrap() < s.find("vcodec!^=av01").unwrap());
+        assert!(s.ends_with("/b[height<=720]/b"));
+        assert!(joined_selector(None).starts_with("bv*[vcodec^=avc1]+ba[ext=m4a]/"));
+        // Choices saved by 1.4.0 and earlier get the new order.
+        assert_eq!(upgrade_selector("bv*[height<=480][ext=mp4]+ba[ext=m4a]/bv*[height<=480]+ba/b[height<=480]/b"), joined_selector(Some(480)));
+        assert_eq!(upgrade_selector("bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"), joined_selector(None));
+        assert_eq!(upgrade_selector("ba[ext=m4a]/ba/b"), "ba[ext=m4a]/ba/b");
+    }
+
+    #[test]
+    fn percentage_counts_picture_and_sound_from_the_start() {
+        let expected = expected_sizes("137 80000000 140 20000000 137+140 NA");
+        assert_eq!(expected, vec![("137".to_string(), Some(80_000_000)), ("140".to_string(), Some(20_000_000))]);
+        let mut st = Vec::new();
+        // Half the picture: 40 % of the whole, not 50 %.
+        assert_eq!(progress_of(&mut st, &expected, "137", 40_000_000, None, Some(79_000_000.0)), (40_000_000, 100_000_000));
+        assert_eq!(progress_of(&mut st, &expected, "137", 80_000_000, Some(80_000_000.0), None), (80_000_000, 100_000_000));
+        // The sound starts: the total doesn't jump and the count goes on.
+        assert_eq!(progress_of(&mut st, &expected, "140", 10_000_000, Some(20_000_000.0), None), (90_000_000, 100_000_000));
+        // A single file.
+        assert_eq!(expected_sizes("NA NA NA NA 18 5000"), vec![("18".to_string(), Some(5000))]);
     }
 
     #[test]
