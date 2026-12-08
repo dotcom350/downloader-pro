@@ -7,9 +7,11 @@ mod engine;
 mod hls;
 mod i18n;
 mod model;
+mod player;
 mod server;
 mod theme;
 mod update;
+mod viewer;
 mod ytdlp;
 
 use std::path::PathBuf;

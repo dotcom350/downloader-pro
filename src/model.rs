@@ -189,6 +189,10 @@ pub struct Download {
     pub yt_format: Option<String>,
 }
 
+fn player_volume() -> f32 {
+    0.8
+}
+
 fn yes() -> bool {
     true
 }
@@ -329,6 +333,13 @@ pub struct Settings {
     /// Blur what's behind dialogs (otherwise it is only darkened).
     #[serde(default = "yes")]
     pub blur_dialogs: bool,
+    /// "Open" shows videos, music, pictures, PDF, text and Word files in the
+    /// app's own viewer (otherwise in their Windows program).
+    #[serde(default = "yes")]
+    pub use_viewer: bool,
+    /// Volume of the built-in player (0 to 1).
+    #[serde(default = "player_volume")]
+    pub player_volume: f32,
     /// The same window says when a download finishes, with buttons to open
     /// the file or its folder.
     #[serde(default = "yes")]
@@ -372,6 +383,8 @@ impl Default for Settings {
             background_hint_shown: false,
             progress_popup: true,
             blur_dialogs: true,
+            use_viewer: true,
+            player_volume: player_volume(),
             finished_popup: true,
             popup_corner: Corner::BottomRight,
             popup_close_secs: 10,
@@ -595,7 +608,7 @@ mod tests {
         assert!(s.settings.run_in_background && s.settings.fixed_dir.is_none());
         // ...and get the floating progress window and "finished" notice.
         assert!(s.settings.progress_popup && s.settings.finished_popup && !s.settings.windows_notice);
-        assert!(s.settings.blur_dialogs);
+        assert!(s.settings.blur_dialogs && s.settings.use_viewer);
         assert_eq!((s.settings.popup_corner, s.settings.popup_close_secs), (Corner::BottomRight, 10));
     }
 

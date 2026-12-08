@@ -466,6 +466,7 @@ pub struct App {
     helpers_auto: bool,
     /// The floating activity window and what the extension sees.
     activity: Activity,
+    viewer: Option<crate::viewer::Viewer>,
     /// "Delete all data".
     wipe: Wipe,
 }
@@ -550,6 +551,8 @@ fn system_prefers_dark() -> Option<bool> {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, background: bool) -> Self {
         let mut saved = load();
+        // For tests and screenshots: DESCARGADOR_OPEN_FILE=<file> opens it in the viewer.
+        let open_file = std::env::var_os("DESCARGADOR_OPEN_FILE").and_then(|f| crate::viewer::Viewer::open(PathBuf::from(f), saved.settings.player_volume));
         // Preview aids: show a given look/language in a screenshot (never saved in that mode).
         if screenshot.is_some() {
             match std::env::var("DESCARGADOR_PREVIEW_THEME").as_deref() {
@@ -677,6 +680,7 @@ impl App {
             helpers_checked: false,
             helpers_auto: false,
             activity: Activity::default(),
+            viewer: open_file,
             wipe: Wipe::asked(preview_dialog.as_deref() == Some("wipe")),
         }
     }
@@ -1558,7 +1562,16 @@ impl App {
     fn do_action(&mut self, ctx: &egui::Context, id: u64, what: &str) {
         let Some(d) = self.find(id).cloned() else { return };
         match what {
-            "open" => open_path(&d.final_path(), false),
+            "open" => {
+                let path = d.final_path();
+                let viewer = (self.saved.settings.use_viewer && path.is_file())
+                    .then(|| crate::viewer::Viewer::open(path.clone(), self.saved.settings.player_volume))
+                    .flatten();
+                match viewer {
+                    Some(v) => self.viewer = Some(v),
+                    None => open_path(&path, false),
+                }
+            }
             "folder" => {
                 if d.status == Status::Complete && d.final_path().exists() {
                     open_path(&d.final_path(), true)
@@ -1931,6 +1944,12 @@ impl App {
                         theme::switch(ui, &p, &mut s.watch_clipboard, t("settings.watch_clipboard"));
                         ui.label(t("settings.watch_clipboard"));
                     });
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        theme::switch(ui, &p, &mut s.use_viewer, t("settings.use_viewer"));
+                        ui.label(t("settings.use_viewer"));
+                    });
+                    ui.label(RichText::new(t("settings.use_viewer_hint")).small().color(p.muted));
                     ui.add_space(14.0);
                     views::section_label(ui, &p, t("settings.file_types"));
                     egui::Grid::new("masks").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
@@ -2394,6 +2413,26 @@ impl App {
         }
     }
 
+    /// The built-in player and document viewer (its own window).
+    fn viewer_window(&mut self, ctx: &egui::Context) {
+        let Some(v) = self.viewer.as_mut() else { return };
+        let p = self.pal;
+        let keep = v.show(ctx, &p, self.screenshot.is_some());
+        if (v.volume - self.saved.settings.player_volume).abs() > 0.001 {
+            self.saved.settings.player_volume = v.volume;
+            self.dirty = true;
+        }
+        let path = v.path.clone();
+        match v.request.take() {
+            Some(crate::viewer::Request::OpenWith) => open_path(&path, false),
+            Some(crate::viewer::Request::ShowFolder) => open_path(&path, true),
+            None => {}
+        }
+        if !keep {
+            self.viewer = None;
+        }
+    }
+
     fn handle_screenshot(&mut self, ctx: &egui::Context) {
         let Some(path) = self.screenshot.clone() else { return };
         self.frame += 1;
@@ -2574,7 +2613,7 @@ impl eframe::App for App {
 
         // (A screenshot of a floating window draws it in place of the main one.)
         let floating_shot = self.screenshot.is_some()
-            && (self.quick.is_some() || std::env::var("DESCARGADOR_PREVIEW_DIALOG").as_deref() == Ok("activity"));
+            && (self.quick.is_some() || self.viewer.is_some() || std::env::var("DESCARGADOR_PREVIEW_DIALOG").as_deref() == Ok("activity"));
         if !floating_shot {
             self.main_window(ctx);
         }
@@ -2594,6 +2633,7 @@ impl eframe::App for App {
         self.quick_window(ctx);
         self.update_window(ctx);
         self.activity_window(ctx);
+        self.viewer_window(ctx);
 
         let closing = ctx.input(|i| i.viewport().close_requested());
         if closing && !self.quitting && self.tray.is_some() && self.saved.settings.run_in_background && self.screenshot.is_none() {

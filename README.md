@@ -19,6 +19,8 @@ Además añade:
 - Una extensión propia para Chrome/Edge que detecta los vídeos de las webs y los envía a la aplicación. En YouTube, su botón «Descargar» va debajo del vídeo, junto a «Me gusta» y «Compartir», y muestra por dónde va la descarga.
 - Una ventana flotante pequeña con el progreso mientras descarga, que al terminar avisa con botones para abrir el archivo o su carpeta (todo configurable).
 - «Borrar todos los datos» desde la propia app, y un desinstalador que lo quita todo.
+- Un **reproductor y visor propio**: vídeos, música, imágenes, PDF, texto y Word se abren dentro de la app (se puede desactivar).
+- Fondo **desenfocado** detrás de las ventanas de la app.
 - Interfaz en **inglés y español**, con modo **claro, oscuro o como el sistema**.
 - Un **instalador para Windows** (por usuario, sin permisos de administrador) cuya primera pantalla es elegir el idioma.
 - Iconos de [Reicon](https://reicon.dev) y la fuente Inter.
@@ -77,6 +79,7 @@ Variables de entorno:
 | `DESCARGADOR_DATA_DIR=<carpeta>` | Usa otra carpeta de datos en lugar de `%APPDATA%\DescargadorModerno` (pruebas). |
 | `DESCARGADOR_LANG=en\|es` | Idioma si aún no hay uno guardado en los ajustes. |
 | `DESCARGADOR_RUN_KEY=<clave>` | Usa otra clave bajo `HKCU` en lugar de `…\CurrentVersion\Run` para el inicio con Windows (pruebas). |
+| `DESCARGADOR_OPEN_FILE=<archivo>` | Abre ese archivo en el visor al arrancar (pruebas y capturas). |
 | `DESCARGADOR_PORT=<puerto>` | Escucha en otro puerto en lugar de 47321 (pruebas: así una copia de prueba nunca se cruza con la que tienes abierta; la extensión siempre usa 47321). |
 
 Solo junto con `--screenshot` (capturas de prueba):
@@ -101,6 +104,8 @@ app/
 │   ├── theme.rs       tokens de diseño (colores, espacios, radios), fuentes Inter, iconos, controles propios
 │   ├── i18n.rs        textos en inglés/español (locales/*.json), formatos de números y fechas
 │   ├── model.rs       datos guardados: descargas, ajustes (incluido idioma y tema), categorías
+│   ├── player.rs      motor del reproductor: FFmpeg decodifica imagen y sonido, cpal saca el sonido, sincronía con el reloj del audio
+│   ├── viewer.rs      visor propio: vídeo y música (con player.rs), imágenes, PDF (lector de Windows), texto y Word
 │   ├── engine.rs      motor de descarga HTTP por partes y limitador de velocidad
 │   ├── hls.rs         vídeos por streaming (.m3u8)
 │   ├── ytdlp.rs       YouTube a través de yt-dlp (+ FFmpeg)
@@ -313,6 +318,25 @@ uninstall.exe --uninstall [--silent] [--remove-data]
 - **Enlaces:** en el menú (☰) y en Acerca de: «Código fuente en GitHub», «Web del autor» (https://1link.fit/portfolio) y «Donar» (https://1link.fit/donate). Se abren en el navegador predeterminado.
 - **Variable para pruebas:** `DESCARGADOR_UPDATE_URL=<url>` usa otro servidor en lugar de la API de GitHub. Con ella se probó el ciclo completo en una instalación de prueba: aviso, descarga verificada, «Actualizar ahora», instalación de la 1.3.1 conservando las opciones, la app de nuevo abierta y la limpieza.
 
+### 4.10 Reproductor y visor (`viewer.rs`, `player.rs`)
+
+«Abrir» (en la tarjeta, la tabla, los detalles y la ventana de actividad) abre el archivo terminado en una ventana propia de la app, redimensionable, con «Abrir con otra aplicación» y «Ver en la carpeta». Se desactiva en Configuración → General («Abrir los archivos en el visor de Downloader Pro»); entonces, y para los demás tipos de archivo, se abre con su programa de Windows como antes.
+
+| Tipo | Extensiones | Cómo |
+|---|---|---|
+| Vídeo | mp4, m4v, mkv, webm, mov, avi, wmv, flv, ts, m2ts, mts, 3gp, mpg, mpeg, ogv, vob | `player.rs` (abajo) |
+| Música | mp3, m4a, aac, wav, flac, ogg, oga, opus, wma, aiff, ac3, mka, amr | igual, con una nota grande en lugar de imagen |
+| Imagen | png, jpg, jpeg, jfif, gif, webp, bmp, ico, tif, tiff | crate `image`; ajustada a la ventana o con zoom (−, Ajustar, +); más de 8192 px se reduce |
+| PDF | pdf | el lector de PDF de Windows (`Windows.Data.Pdf`), en un hilo propio: solo se dibujan las páginas a la vista (y las cercanas), al tamaño mostrado, y se sueltan las lejanas; «Página N de M» y zoom |
+| Texto | txt, md, log, json, csv, xml, html, ini, toml, yaml, srt, vtt, código… | tal cual, con letra de ancho fijo y seleccionable; UTF-8, UTF-16 (con BOM) o Windows-1252; hasta 2 MB (avisa si hay más) |
+| Word | docx | solo el texto, párrafo a párrafo (de `word/document.xml`), sin formato ni imágenes |
+
+**Reproductor (`player.rs`).** No usa ningún componente nuevo: el mismo **FFmpeg** de YouTube (`ytdlp::ffmpeg_path()`; si falta, lo dice y ofrece abrir con otra aplicación).
+- `ffmpeg -i` dice la duración, el tamaño, los fotogramas por segundo y si hay sonido (la carátula de un MP3 no cuenta como vídeo).
+- Un FFmpeg escribe la imagen como fotogramas RGBA a ritmo fijo (como mucho 30 por segundo y 1280 x 720); otro, el sonido como muestras de 32 bits a la frecuencia y los canales del altavoz. **cpal** (WASAPI) reproduce el sonido; las muestras que ya sonaron son el reloj, y la imagen lo sigue (sin sonido, un reloj normal). Así imagen y sonido no se separan.
+- Saltar a otro momento cierra los dos FFmpeg y los vuelve a abrir desde ahí (`-ss`). Al cerrar la ventana no queda ningún FFmpeg abierto.
+- Controles: reproducir/pausa, barra de tiempo (clic o arrastrar), volumen (se recuerda) y silencio, y pantalla completa para el vídeo (los controles y el puntero se esconden a los 2,5 s sin mover el ratón). Teclas: Espacio o K, ← → (5 s), J L (10 s), ↑ ↓ (volumen), M (silencio), F (pantalla completa), Esc (salir de pantalla completa o cerrar). Un clic en el vídeo pausa; doble clic, pantalla completa.
+
 ---
 
 ## 5. Dependencias principales
@@ -324,10 +348,11 @@ uninstall.exe --uninstall [--silent] [--remove-data]
 | `ureq` 2 | peticiones HTTP/HTTPS |
 | `serde`, `serde_json` | guardar datos y leer JSON |
 | `chrono` | fechas y programador |
-| `image` | gráficos PNG/JPEG y capturas |
+| `image` | gráficos, capturas y el visor de imágenes (PNG, JPEG, GIF, WebP, BMP, ICO, TIFF) |
+| `cpal` 0.15 | el sonido del reproductor (WASAPI en Windows, sin DLL extra) |
 | `arboard` | portapapeles |
 | `zip` | descomprimir FFmpeg |
-| `windows` 0.58 | instalador: registro, accesos directos, carpetas conocidas, selector de carpeta. App: icono del área de notificación, inicio con Windows, selector de carpeta |
+| `windows` 0.58 | instalador: registro, accesos directos, carpetas conocidas, selector de carpeta. App: icono del área de notificación, inicio con Windows, selector de carpeta y el lector de PDF de Windows (`Windows.Data.Pdf`) para el visor |
 | `raw-window-handle` 0.6 | app: el identificador de la ventana principal para sacarla de la barra de tareas |
 | `sha2` | comprobar el SHA-256 de las actualizaciones |
 | `embed-resource` (compilación) | icono, manifiesto y versión en los `.exe` |
@@ -338,9 +363,9 @@ uninstall.exe --uninstall [--silent] [--remove-data]
 
 ## 6. Pruebas
 
-`cargo test --workspace` ejecuta 33 pruebas:
+`cargo test --workspace` ejecuta 38 pruebas:
 
-- **App (26):**
+- **App (31):**
   - categorías por extensión y nombres a partir de URL;
   - enlaces copiados;
   - HLS;
@@ -354,6 +379,8 @@ uninstall.exe --uninstall [--silent] [--remove-data]
   - las partes de una descarga sin terminar (propias y de yt-dlp) sin incluir nunca un archivo terminado;
   - «Borrar todos los datos»: borra la carpeta de datos y las partes, y conserva el archivo terminado.
   - el desenfoque del fondo: imagen pequeña y transición suave en un borde blanco y negro;
+  - el visor: tipo por extensión, texto en UTF-8/UTF-16/Windows-1252 (y cortado a mitad de una letra), el texto de un Word (párrafos, tabuladores, saltos y signos `&amp;`, `&#233;`) y el formato del tiempo;
+  - el reproductor: lectura de lo que dice FFmpeg (vídeo, sonido, duración, carátula de MP3) y el tamaño al que decodifica;
 - **Instalador (7):**
   - textos completos en los dos idiomas;
   - códigos de idioma;
@@ -372,6 +399,7 @@ Comprobado a mano, con carpetas, accesos y clave de registro de prueba (nunca lo
 - **Ventana de actividad y `/status`** (copia de prueba con `DESCARGADOR_PORT`, carpeta de datos propia y un servidor local a 400 KB/s, con la app instalada abierta a la vez): la ventana aparece sin bordes abajo a la derecha con nombre, porcentaje, barra, tamaño y velocidad; al terminar pasa a «Descarga terminada» con «Abrir» y «Ver en la carpeta» y se cierra sola a los 10 s; `/status` da el progreso y responde 403 sin la cabecera o con un origen web.
 - **YouTube con yt-dlp de verdad** (mismas opciones que la app): el vídeo que se oía sin imagen era AV1 a 480p; con el orden nuevo sale H.264 + AAC a 480p y a 1080p. En una descarga de imagen y sonido por separado, `SIZES` dio los dos tamaños (imagen `160`, sonido `140-5`) con los mismos identificadores que las líneas de progreso, así que el porcentaje sube de 0 a 100 % sin volver atrás.
 - **YouTube de principio a fin en la app** (copia de prueba con carpeta de datos y puerto propios; en la carpeta de destino ya estaba el mismo vídeo en AV1 con el mismo nombre; descarga programada con la calidad 144p guardada a la manera de la 1.4.0): la app bajó «Clip (1).mp4» en H.264 + AAC sin tocar el archivo viejo; `/status` dio el tamaño total (imagen + sonido) desde el primer dato y el porcentaje subió de 0 a 100 % sin volver atrás.
+- **Visor de verdad** (copia de prueba con carpeta de datos y puerto propios, `DESCARGADOR_OPEN_FILE`): un vídeo H.264 de 20 s con contador y un tono avanza en la ventana al ritmo del sonido (contador del vídeo 3,867 s con el reloj de la app en 0:03, y 6,967 s con 0:06), con 2 FFmpeg abiertos y ninguno al salir; un MP3 suena con su barra de tiempo; un PDF de 3 páginas se ve con acentos, «Página 1 de 3» y zoom; un .docx muestra sus párrafos; una imagen PNG y un .txt se ven bien.
 - **Página hostil** (Edge sin ventana, servidor local): CSP estricto (`require-trusted-types-for 'script'; trusted-types 'none'; style-src 'self'`), CSS que intenta romperlo todo (`*` con otra letra, tamaño y color, `[style] { visibility: hidden !important }`, `button, span, div, svg { all: unset !important }`, `html > :not(head):not(body) { display: none !important }`…) y un script que intercepta los clics en `window`, pausa el vídeo al hacer clic, pone `display: none !important` a lo que no es suyo, lo borra y le hace clics falsos. Resultado: el botón y el aviso se ven igual que en una página normal, el clic real llegó a la app (un solo envío, pese a 10 clics falsos), la página no vio ese clic y el vídeo siguió reproduciéndose.
 - **Extensión en YouTube de verdad** (Edge sin ventana, perfil temporal, solo esta extensión): el botón aparece debajo del vídeo junto a «Me gusta» y «Compartir» y el reproductor queda sin botón encima; con un `/status` simulado, el botón y el panel muestran el porcentaje, la cola y las terminadas.
 - **Capturas:** app, instalador y extensión en claro/oscuro e inglés/español (`docs/screenshots/`). Las de la extensión se hicieron con Edge sin ventana y un sustituto de las API `chrome.*`.
