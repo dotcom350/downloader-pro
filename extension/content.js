@@ -2,24 +2,23 @@
 // download icon at the corner when there are many videos or the video is small).
 // On YouTube's watch page the button goes below the video, next to Like and
 // Share. After a video is sent, its button shows how far the download has got.
-// Everything is drawn inside closed shadow roots so pages can't restyle it.
+//
+// The page can't change these buttons:
+// - Each one is an element with a random tag name inside a closed shadow root.
+//   Its own look ("all: initial" plus what it needs) is set from inside, with
+//   ":host { ... !important }": in CSS that beats every rule of the page and
+//   even !important styles the page's scripts put on the element. If the page
+//   removes it, it is put back.
+// - What it shows is built with DOM calls and constructed style sheets: no
+//   innerHTML, so it doesn't depend on the page's Trusted Types or Content
+//   Security Policy either.
+// - This script runs before the page's own scripts and listens first: clicks
+//   and keys on the buttons never reach the page (they don't pause its video),
+//   and the page can neither block them nor fake them.
 (() => {
   if (window.__descargadorLoaded) return;
   window.__descargadorLoaded = true;
   const I = window.DESC_I18N;
-
-  // Pages such as YouTube only accept HTML through a Trusted Types policy
-  // (without one, nothing could be drawn there).
-  const TT = (() => {
-    try {
-      return window.trustedTypes && window.trustedTypes.createPolicy
-        ? window.trustedTypes.createPolicy("downloader-pro", { createHTML: (s) => s })
-        : null;
-    } catch (e) {
-      return null;
-    }
-  })();
-  const html = (s) => (TT ? TT.createHTML(s) : s);
 
   let detected = 0;
   let showButton = true;
@@ -32,18 +31,131 @@
   // From this many videos on screen, each gets only a small icon.
   const MANY = 3;
 
-  const FONT = '"Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+  // Fonts the page can't redefine with @font-face (generic families).
+  const FONT = "system-ui, sans-serif";
   const TOKENS = {
     light: { surface: "#FFFFFF", border: "#E2E4ED", text: "#111218", muted: "#5F6374", hover: "#E0E3FF", hoverText: "#1B2FE0", ok: "#0B6B37", okBg: "#D7F8E3", bad: "#B42323", badBg: "#FFE2E2", shadow: "0 12px 32px rgba(17,18,24,.16)" },
     dark: { surface: "#17171F", border: "#32323E", text: "#F5F5FA", muted: "#ACADBD", hover: "#292655", hoverText: "#FFFFFF", ok: "#5BE39A", okBg: "#123C29", bad: "#FF7F7F", badBg: "#4A171C", shadow: "0 12px 32px rgba(0,0,0,.5)" },
   };
-  const ic = (name) => (window.REICON && REICON[name]) || "";
 
-  function vars() {
+  function vars(el) {
     const k = TOKENS[theme] || TOKENS.light;
-    return `--surface:${k.surface};--border:${k.border};--text:${k.text};--muted:${k.muted};--hover:${k.hover};--hover-text:${k.hoverText};` +
-      `--ok:${k.ok};--ok-bg:${k.okBg};--bad:${k.bad};--bad-bg:${k.badBg};--shadow:${k.shadow};color-scheme:${theme};`;
+    const v = {
+      "--surface": k.surface, "--border": k.border, "--text": k.text, "--muted": k.muted, "--hover": k.hover, "--hover-text": k.hoverText,
+      "--ok": k.ok, "--ok-bg": k.okBg, "--bad": k.bad, "--bad-bg": k.badBg, "--shadow": k.shadow, "color-scheme": theme,
+    };
+    for (const name in v) el.style.setProperty(name, v[name]);
   }
+
+  // ------------------------------------------------------------ building blocks
+
+  // A tag name the page can't know in advance (so no selector of its own
+  // targets it, and it can't register an element of that name first).
+  const TAG = "dp-" + Math.random().toString(36).slice(2, 10) + "-x";
+
+  // Inside the shadow root, the browser's own button look is removed.
+  const RESET =
+    "*,*::before,*::after{box-sizing:border-box}" +
+    "button{all:unset;box-sizing:border-box;cursor:pointer}" +
+    "svg{display:block;fill:none}";
+
+  // A host element and its closed shadow root. setHost() gives the element
+  // its own look from inside the shadow root (":host" with !important), which
+  // no style of the page can override.
+  function shadowHost(css) {
+    const host = document.createElement(TAG);
+    const root = host.attachShadow({ mode: "closed" });
+    let own;
+    try {
+      const base = new CSSStyleSheet();
+      base.replaceSync(RESET + css);
+      own = new CSSStyleSheet();
+      root.adoptedStyleSheets = [base, own];
+    } catch (e) {
+      el("style", "", root).textContent = RESET + css;
+      const st = el("style", "", root);
+      own = { replaceSync: (text) => (st.textContent = text) };
+    }
+    let last = "";
+    function setHost(props) {
+      let text = ":host{all:initial!important;";
+      for (const k in props) text += k + ":" + props[k] + "!important;";
+      text += "}";
+      if (text !== last) {
+        last = text;
+        own.replaceSync(text);
+      }
+    }
+    return { host, root, setHost };
+  }
+
+  function el(tag, cls, parent) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  // Icons are drawn with DOM calls from the SVG text in icons.js.
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function icon(name) {
+    const src = (window.REICON && window.REICON[name]) || "";
+    const re = /<(\/?)([a-zA-Z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g;
+    const stack = [];
+    let top = null;
+    let m;
+    while ((m = re.exec(src))) {
+      const [, closing, tag, attrs, self] = m;
+      if (closing) {
+        stack.pop();
+        continue;
+      }
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const a of attrs.matchAll(/([\w:-]+)="([^"]*)"/g)) if (a[1] !== "xmlns") node.setAttribute(a[1], a[2]);
+      if (stack.length) stack[stack.length - 1].appendChild(node);
+      else top = node;
+      if (!self) stack.push(node);
+    }
+    return top || document.createElement("span");
+  }
+
+  // ------------------------------------------------------------ shield
+
+  // host element -> { root, act(element), escape() }
+  const ours = new Map();
+  function owner(ev) {
+    const path = ev.composedPath ? ev.composedPath() : [];
+    for (const n of path) if (ours.has(n)) return n;
+    return null;
+  }
+  const SHIELDED = ["pointerdown", "pointerup", "pointercancel", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu",
+    "touchstart", "touchmove", "touchend", "keydown", "keyup", "keypress", "focusin", "focusout"];
+  for (const type of SHIELDED) {
+    window.addEventListener(type, (ev) => {
+      const host = owner(ev);
+      if (!host) return;
+      // Nothing else (the page included) sees what happens on our buttons.
+      ev.stopImmediatePropagation();
+      if (!ev.isTrusted) {
+        ev.preventDefault();
+        return;
+      }
+      const o = ours.get(host);
+      if (type === "click") {
+        // A click from the keyboard (Enter, Space) has no position.
+        const target = ev.detail === 0 ? o.root.activeElement : o.root.elementFromPoint(ev.clientX, ev.clientY);
+        const a = target && target.closest("[data-act]");
+        if (a) {
+          ev.preventDefault();
+          o.act(a);
+        }
+      } else if (type === "keydown" && ev.key === "Escape" && o.escape) {
+        o.escape();
+      }
+    }, true);
+  }
+
+  // ------------------------------------------------------------ toast
 
   function label(item) {
     if (item.type === "youtube") return t("item.youtube_menu");
@@ -63,25 +175,36 @@
     return t("send.failed");
   }
 
+  const FLOATING = { position: "fixed", "z-index": "2147483647", margin: "0", padding: "0", border: "0", background: "transparent",
+    width: "auto", height: "auto", right: "auto", bottom: "auto", overflow: "visible", "pointer-events": "auto", transform: "none",
+    opacity: "1", visibility: "visible", "box-sizing": "border-box" };
+
   function toast(text, error) {
-    const host = document.createElement("div");
-    const root = host.attachShadow({ mode: "closed" });
-    root.innerHTML = html(`
-      <style>
-        .t{position:fixed;right:20px;bottom:20px;z-index:2147483647;display:flex;align-items:center;gap:10px;max-width:380px;
-           font:600 13.5px/1.4 ${FONT};padding:12px 16px 12px 12px;border-radius:16px;background:var(--surface);color:var(--text);
-           border:1px solid var(--border);box-shadow:var(--shadow);animation:in .15s ease-out}
-        .i{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--ok-bg);color:var(--ok)}
-        .t.e .i{background:var(--bad-bg);color:var(--bad)}
-        .i svg{width:17px;height:17px}
-        @keyframes in{from{opacity:0;transform:translateY(6px)}}
-        @media (prefers-reduced-motion: reduce){.t{animation:none}}
-      </style>
-      <div class="t${error ? " e" : ""}" role="status" aria-live="polite" style="${vars()}"><span class="i"></span><span class="m"></span></div>`);
-    root.querySelector(".i").innerHTML = html(ic(error ? "alert-triangle" : "check-circle"));
-    root.querySelector(".m").textContent = text;
+    const { host, root, setHost } = shadowHost(`
+      .t{display:flex;align-items:center;gap:10px;max-width:380px;font:600 13.5px/1.4 ${FONT};padding:12px 16px 12px 12px;border-radius:16px;
+         background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:var(--shadow);animation:in .15s ease-out}
+      .i{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--ok-bg);color:var(--ok)}
+      .t.e .i{background:var(--bad-bg);color:var(--bad)}
+      .i svg{width:17px;height:17px}
+      @keyframes in{from{opacity:0;transform:translateY(6px)}}
+      @media (prefers-reduced-motion: reduce){.t{animation:none}}`);
+    setHost({ ...FLOATING, display: "block", top: "auto", left: "auto", right: "20px", bottom: "20px" });
+    const box = el("div", "t" + (error ? " e" : ""), root);
+    box.setAttribute("role", "status");
+    box.setAttribute("aria-live", "polite");
+    vars(box);
+    el("span", "i", box).appendChild(icon(error ? "alert-triangle" : "check-circle"));
+    el("span", "m", box).textContent = text;
+    ours.set(host, { root, act() {} });
     document.documentElement.appendChild(host);
-    setTimeout(() => host.remove(), 4000);
+    const keep = setInterval(() => {
+      if (!host.isConnected) document.documentElement.appendChild(host);
+    }, 500);
+    setTimeout(() => {
+      clearInterval(keep);
+      ours.delete(host);
+      host.remove();
+    }, 4000);
   }
 
   // ------------------------------------------------------------ progress
@@ -267,54 +390,53 @@
   // ------------------------------------------------------------ button over a video
 
   function makeButton(video) {
-    const host = document.createElement("div");
-    host.style.cssText = "position:fixed;z-index:2147483646;top:0;left:0;display:none";
-    const root = host.attachShadow({ mode: "closed" });
-    root.innerHTML = html(`
-      <style>
-        .w{position:relative;font:13px/1.4 ${FONT}}
-        .b{--f:0%;display:flex;align-items:center;gap:6px;font:600 13px ${FONT};color:#fff;height:32px;padding:0 16px;
-           background:#1B2FE0;border:1px solid rgba(255,255,255,.28);border-radius:999px;
-           cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);white-space:nowrap;transition:filter .15s}
-        .b:hover{filter:brightness(1.15)}
-        .b:focus-visible,.i:focus-visible,.x:focus-visible{outline:2px solid #8C9BFF;outline-offset:2px}
-        .b svg{width:17px;height:17px;flex:none;display:none}
-        .w.p .b{background:linear-gradient(90deg,#0F7A45 var(--f),#1B2FE0 var(--f));font-variant-numeric:tabular-nums}
-        .w[data-kind=done] .b{background:#0F7A45}
-        .w[data-kind=failed] .b{background:#B42323}
-        .w.c .b{width:30px;height:30px;padding:0;justify-content:center}
-        .w.c.p .b{background:conic-gradient(#5BE39A var(--f),#1B2FE0 0)}
-        .w.c[data-kind=done] .b{background:#0F7A45}
-        .w.c .b svg{display:block}
-        .w.c .lbl{display:none}
-        .w.c .x{display:none}
-        .m{position:absolute;right:0;top:40px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:6px;
-           min-width:320px;max-width:420px;box-shadow:var(--shadow);display:none}
-        .i{display:flex;align-items:center;gap:10px;color:var(--text);padding:10px 12px;border-radius:11px;cursor:pointer;border:0;background:none;width:100%;text-align:left;font:inherit}
-        .i svg{width:18px;height:18px;color:var(--muted);flex:none}
-        .i:hover,.i:focus-visible{background:var(--hover);color:var(--hover-text)}
-        .i:hover svg{color:var(--hover-text)}
-        .e{color:var(--muted);padding:10px 12px;line-height:1.45}
-        .x{position:absolute;right:-7px;top:-7px;width:18px;height:18px;border-radius:50%;border:1px solid var(--border);
-           background:var(--surface);color:var(--text);cursor:pointer;padding:3px;display:grid;place-items:center;box-shadow:var(--shadow);
-           opacity:0;transition:opacity .15s}
-        .w:hover .x,.x:focus-visible{opacity:1}
-        .x svg{width:10px;height:10px}
-        @media (prefers-reduced-motion: reduce){.b,.x{transition:none}}
-      </style>
-      <div class="w">
-        <button class="b" type="button"><span class="ic"></span><span class="lbl"></span></button>
-        <button class="x" type="button"></button>
-        <div class="m" role="menu"></div>
-      </div>`);
-    root.querySelector(".b .ic").outerHTML = html(ic("download2"));
-    root.querySelector(".x").innerHTML = html(ic("x"));
-    const wrap = root.querySelector(".w");
-    const btn = root.querySelector(".b");
-    const lbl = root.querySelector(".lbl");
-    const close = root.querySelector(".x");
-    const menu = root.querySelector(".m");
-    const me = { host, key: "", state: null };
+    const { host, root, setHost } = shadowHost(`
+      .w{position:relative;font:13px/1.4 ${FONT};color:var(--text)}
+      .b{--f:0%;display:flex;align-items:center;gap:6px;font:600 13px/1 ${FONT};color:#fff;height:32px;padding:0 16px;
+         background:#1B2FE0;border:1px solid rgba(255,255,255,.28);border-radius:999px;
+         box-shadow:0 4px 14px rgba(0,0,0,.35);white-space:nowrap;transition:filter .15s}
+      .b:hover{filter:brightness(1.15)}
+      .b:focus-visible,.i:focus-visible,.x:focus-visible{outline:2px solid #8C9BFF;outline-offset:2px}
+      .b svg{width:17px;height:17px;flex:none;display:none}
+      .w.p .b{background:linear-gradient(90deg,#0F7A45 var(--f),#1B2FE0 var(--f));font-variant-numeric:tabular-nums}
+      .w[data-kind=done] .b{background:#0F7A45}
+      .w[data-kind=failed] .b{background:#B42323}
+      .w.c .b{width:30px;height:30px;padding:0;justify-content:center}
+      .w.c.p .b{background:conic-gradient(#5BE39A var(--f),#1B2FE0 0)}
+      .w.c[data-kind=done] .b{background:#0F7A45}
+      .w.c .b svg{display:block}
+      .w.c .lbl{display:none}
+      .w.c .x{display:none}
+      .m{position:absolute;right:0;top:40px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:6px;
+         min-width:320px;max-width:420px;box-shadow:var(--shadow);display:none}
+      .m.open{display:block}
+      .i{display:flex;align-items:center;gap:10px;color:var(--text);padding:10px 12px;border-radius:11px;width:100%;text-align:left;font:13px/1.4 ${FONT}}
+      .i svg{width:18px;height:18px;color:var(--muted);flex:none}
+      .i:hover,.i:focus-visible{background:var(--hover);color:var(--hover-text)}
+      .i:hover svg{color:var(--hover-text)}
+      .e{color:var(--muted);padding:10px 12px;line-height:1.45}
+      .x{position:absolute;right:-7px;top:-7px;width:18px;height:18px;border-radius:50%;border:1px solid var(--border);
+         background:var(--surface);color:var(--text);padding:3px;display:grid;place-items:center;box-shadow:var(--shadow);
+         opacity:0;transition:opacity .15s}
+      .w:hover .x,.x:focus-visible{opacity:1}
+      .x svg{width:10px;height:10px}
+      @media (prefers-reduced-motion: reduce){.b,.x{transition:none}}`);
+    const me = { host, key: "", state: null, pos: { display: "none", top: "0px", left: "0px" } };
+    me.pin = () => setHost({ ...FLOATING, "z-index": "2147483646", ...me.pos });
+    me.pin();
+    const wrap = el("div", "w", root);
+    const btn = el("button", "b", wrap);
+    btn.type = "button";
+    btn.dataset.act = "main";
+    btn.appendChild(icon("download2"));
+    const lbl = el("span", "lbl", btn);
+    const close = el("button", "x", wrap);
+    close.type = "button";
+    close.dataset.act = "hide";
+    close.appendChild(icon("x"));
+    const menu = el("div", "m", wrap);
+    menu.setAttribute("role", "menu");
+    const items = new WeakMap(); // menu row -> item
     function showState(st) {
       me.state = st;
       wrap.classList.toggle("p", !!st);
@@ -326,70 +448,56 @@
       btn.setAttribute("aria-label", stateTip(st));
     }
     function apply() {
-      wrap.style.cssText = vars();
+      vars(wrap);
       close.title = t("overlay.hide");
       close.setAttribute("aria-label", t("overlay.hide"));
       showState(me.state);
     }
+    function openMenu(list) {
+      menu.replaceChildren();
+      if (!list.length) el("div", "e", menu).textContent = t("overlay.not_detected");
+      for (const item of list) {
+        const d = el("button", "i", menu);
+        d.type = "button";
+        d.dataset.act = "item";
+        d.setAttribute("role", "menuitem");
+        d.appendChild(icon(/^audio/.test(item.type) ? "music-note" : "video"));
+        d.appendChild(document.createTextNode(label(item)));
+        d.title = item.url;
+        items.set(d, item);
+      }
+      menu.classList.add("open");
+      const first = menu.querySelector(".i");
+      if (first) first.focus();
+    }
+    function act(a) {
+      if (a.dataset.act === "hide") {
+        me.hidden = true;
+        me.pos = { display: "none", top: "0px", left: "0px" };
+        me.pin();
+      } else if (a.dataset.act === "item") {
+        menu.classList.remove("open");
+        const item = items.get(a);
+        if (item) send(item, me);
+      } else if (menu.classList.contains("open")) {
+        menu.classList.remove("open");
+      } else {
+        candidates(video, (list) => (list.length === 1 ? send(list[0], me) : openMenu(list)));
+      }
+    }
     me.apply = apply;
     me.showState = showState;
     me.setCompact = (on) => wrap.classList.toggle("c", on);
+    me.width = () => wrap.getBoundingClientRect().width || 30;
     apply();
-    close.addEventListener("click", (e) => {
-      e.stopPropagation();
-      host.dataset.hidden = "1";
-      host.style.display = "none";
-    });
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (menu.style.display === "block") {
-        menu.style.display = "none";
-        return;
-      }
-      candidates(video, (list) => {
-        if (list.length === 1) {
-          send(list[0], me);
-          return;
-        }
-        menu.replaceChildren();
-        if (!list.length) {
-          const d = document.createElement("div");
-          d.className = "e";
-          d.textContent = t("overlay.not_detected");
-          menu.appendChild(d);
-        }
-        for (const item of list) {
-          const d = document.createElement("button");
-          d.type = "button";
-          d.className = "i";
-          d.setAttribute("role", "menuitem");
-          const span = document.createElement("span");
-          span.innerHTML = html(ic(/^audio/.test(item.type) ? "music-note" : "video"));
-          if (span.firstChild) d.appendChild(span.firstChild);
-          d.appendChild(document.createTextNode(label(item)));
-          d.title = item.url;
-          d.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            menu.style.display = "none";
-            send(item, me);
-          });
-          menu.appendChild(d);
-        }
-        menu.style.display = "block";
-        const first = menu.querySelector(".i");
-        if (first) first.focus();
-      });
-    });
-    root.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") menu.style.display = "none";
-    });
+    ours.set(host, { root, act, escape: () => menu.classList.remove("open") });
     document.documentElement.appendChild(host);
     return me;
   }
 
   // ------------------------------------------------------------ YouTube: below the video
 
-  let yt = null; // { host, apply }
+  let yt = null; // { host, apply, pin }
 
   function ytTarget() {
     return (
@@ -400,40 +508,42 @@
   }
 
   function makeYtButton() {
-    const host = document.createElement("span");
-    host.style.cssText = "display:inline-flex;align-items:center;margin-left:8px;flex:none";
-    const root = host.attachShadow({ mode: "closed" });
-    root.innerHTML = html(`
-      <style>
-        .b{--f:0%;position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px 0 12px;
-           border:0;border-radius:18px;cursor:pointer;white-space:nowrap;font:500 14px/36px Roboto,Arial,sans-serif;
-           color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}
-        .b:hover{background:var(--hov)}
-        .b:focus-visible{outline:2px solid #3EA6FF;outline-offset:2px}
-        .f{position:absolute;left:0;top:0;bottom:0;width:var(--f);background:var(--fill);transition:width .4s}
-        .b[data-kind=done] .f{background:var(--ok-bg)}
-        .b[data-kind=done]{color:var(--ok)}
-        .b[data-kind=failed]{color:var(--bad)}
-        img,.l{position:relative}
-        img{width:20px;height:20px;border-radius:5px}
-        @media (prefers-reduced-motion: reduce){.f{transition:none}}
-      </style>
-      <button class="b" type="button"><span class="f"></span><img alt=""><span class="l"></span></button>`);
-    const btn = root.querySelector(".b");
-    const l = root.querySelector(".l");
-    root.querySelector("img").src = chrome.runtime.getURL("icons/logo32.png");
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      e.preventDefault();
+    const { host, root, setHost } = shadowHost(`
+      .b{--f:0%;position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px 0 12px;
+         border-radius:18px;white-space:nowrap;font:500 14px/36px Roboto,Arial,sans-serif;
+         color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}
+      .b:hover{background:var(--hov)}
+      .b:focus-visible{outline:2px solid #3EA6FF;outline-offset:2px}
+      .f{position:absolute;left:0;top:0;bottom:0;width:var(--f);background:var(--fill);transition:width .4s}
+      .b[data-kind=done] .f{background:var(--ok-bg)}
+      .b[data-kind=done]{color:var(--ok)}
+      .b[data-kind=failed]{color:var(--bad)}
+      img,.l{position:relative}
+      img{display:block;width:20px;height:20px;border-radius:5px}
+      @media (prefers-reduced-motion: reduce){.f{transition:none}}`);
+    const pinYt = () => setHost({ display: "inline-flex", "align-items": "center", "margin-left": "8px", flex: "none", position: "relative",
+      "vertical-align": "middle", "pointer-events": "auto", visibility: "visible", opacity: "1" });
+    pinYt();
+    const btn = el("button", "b", root);
+    btn.type = "button";
+    btn.dataset.act = "send";
+    el("span", "f", btn);
+    const img = el("img", "", btn);
+    img.alt = "";
+    img.src = chrome.runtime.getURL("icons/logo32.png");
+    const l = el("span", "l", btn);
+    function act() {
       const u = youtubeUrl();
       if (u) send({ url: u, type: "youtube", size: null }, null);
-    });
+    }
+    const PALETTE = {
+      dark: { "--fg": "#f1f1f1", "--bg": "rgba(255,255,255,.1)", "--hov": "rgba(255,255,255,.2)", "--fill": "rgba(62,166,255,.32)", "--ok": "#5BE39A", "--ok-bg": "rgba(91,227,154,.18)", "--bad": "#FF7F7F" },
+      light: { "--fg": "#0f0f0f", "--bg": "rgba(0,0,0,.05)", "--hov": "rgba(0,0,0,.1)", "--fill": "rgba(6,95,212,.2)", "--ok": "#0B6B37", "--ok-bg": "rgba(11,107,55,.14)", "--bad": "#B42323" },
+    };
     function apply() {
       // YouTube marks its dark theme on <html dark>.
-      const dark = document.documentElement.hasAttribute("dark");
-      btn.style.cssText = dark
-        ? "--fg:#f1f1f1;--bg:rgba(255,255,255,.1);--hov:rgba(255,255,255,.2);--fill:rgba(62,166,255,.32);--ok:#5BE39A;--ok-bg:rgba(91,227,154,.18);--bad:#FF7F7F"
-        : "--fg:#0f0f0f;--bg:rgba(0,0,0,.05);--hov:rgba(0,0,0,.1);--fill:rgba(6,95,212,.2);--ok:#0B6B37;--ok-bg:rgba(11,107,55,.14);--bad:#B42323";
+      const pal = PALETTE[document.documentElement.hasAttribute("dark") ? "dark" : "light"];
+      for (const k in pal) btn.style.setProperty(k, pal[k]);
       const st = stateFor(keyOf(youtubeUrl() || ""));
       const frac = st && typeof st.frac === "number" ? st.frac : 0;
       btn.style.setProperty("--f", (frac * 100).toFixed(1) + "%");
@@ -443,7 +553,8 @@
       btn.title = tip;
       btn.setAttribute("aria-label", tip);
     }
-    return { host, apply };
+    ours.set(host, { root, act });
+    return { host, apply, pin: pinYt };
   }
 
   // Returns true when the button is below the video (then the player has no
@@ -459,6 +570,7 @@
     if (!yt) yt = makeYtButton();
     // YouTube redraws this row when it changes video: put the button back.
     if (yt.host.parentNode !== target) target.appendChild(yt.host);
+    yt.pin();
     yt.apply();
     return true;
   }
@@ -475,12 +587,14 @@
     }
     const shown = [];
     for (const [v, b] of buttons) {
-      const host = b.host;
       if (!v.isConnected) {
-        host.remove();
+        b.host.remove();
+        ours.delete(b.host);
         buttons.delete(v);
         continue;
       }
+      // The page removed it or moved it somewhere else: put it back.
+      if (b.host.parentNode !== document.documentElement) document.documentElement.appendChild(b.host);
       const r = v.getBoundingClientRect();
       const direct = /^https?:/i.test(v.currentSrc || v.src || "");
       const fits = r.width >= 120 && r.height >= 68;
@@ -488,21 +602,25 @@
       // away it would float over the page's header, so it hides instead.
       const onScreen = r.top >= -2 && r.top < innerHeight - 40 && r.right > 0 && r.left < innerWidth;
       const player = below && !!v.closest("#movie_player, ytd-player");
-      const show = showButton && !player && host.dataset.hidden !== "1" && onScreen && (fits || v.tagName === "AUDIO") && (detected > 0 || direct || !!youtubeUrl());
+      const show = showButton && !player && !b.hidden && onScreen && (fits || v.tagName === "AUDIO") && (detected > 0 || direct || !!youtubeUrl());
       if (show) shown.push([v, b, r]);
-      else host.style.display = "none";
+      else {
+        b.pos = { display: "none", top: "0px", left: "0px" };
+        b.pin();
+      }
     }
     // Many videos (a feed or a grid), or a small one: just an icon at the corner.
     const many = shown.filter(([v]) => v.tagName === "VIDEO").length >= MANY;
     for (const [v, b, r] of shown) {
       const compact = many || (v.tagName === "VIDEO" && (r.width < 360 || r.height < 200));
       b.setCompact(compact);
-      const host = b.host;
-      host.style.display = "block";
+      b.pos = { display: "block", top: b.pos.top, left: b.pos.left };
+      b.pin();
       const gap = compact ? 6 : 10;
-      const w = host.offsetWidth || 30;
-      host.style.top = Math.max(4, r.top + gap) + "px";
-      host.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.right - w - gap)) + "px";
+      const w = b.width();
+      b.pos.top = Math.max(4, r.top + gap) + "px";
+      b.pos.left = Math.max(4, Math.min(innerWidth - w - 4, r.right - w - gap)) + "px";
+      b.pin();
     }
   }
 

@@ -24,6 +24,9 @@ Like and Share (the options page can put it over the video instead). Downloader 
 yt-dlp helper (and FFmpeg for HD) to download them; the app offers to install
 them if they are missing.
 
+The page can't change or block the buttons: they keep their look on any site,
+and clicking them never pauses or affects the page's own video.
+
 Limits: protected videos (encrypted or with DRM, such as Netflix) can't be
 downloaded. The extension only talks to the app on this computer
 (127.0.0.1:47321).
@@ -55,6 +58,9 @@ YouTube: en la página de un vídeo el botón "Descargar" aparece debajo del ví
 junto a "Me gusta" y "Compartir" (en las opciones se puede poner encima del vídeo). Downloader Pro usa el
 ayudante gratuito yt-dlp (y FFmpeg para la calidad HD) para bajarlo; si no
 los tienes, la aplicación te ofrece instalarlos.
+
+La página no puede cambiar ni bloquear los botones: se ven igual en cualquier
+web, y pulsarlos nunca pausa ni afecta al vídeo de la página.
 
 Límites: los vídeos protegidos (cifrados o con DRM, como Netflix) no se
 pueden descargar. La extensión solo se comunica con la aplicación de este
