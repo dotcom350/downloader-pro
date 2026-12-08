@@ -152,6 +152,7 @@
   "settings.language": "Idioma",
   "settings.appearance": "Apariencia",
   "settings.applies_now": "El idioma y la apariencia se aplican al momento.",
+  "settings.blur_dialogs": "Desenfocar el fondo de las ventanas",
   "settings.download_folder": "Carpeta de descargas",
   "settings.folder_hint": "Cada categoría se guarda en su propia subcarpeta.",
   "settings.watch_clipboard": "Ofrecer descargar los enlaces que copio",

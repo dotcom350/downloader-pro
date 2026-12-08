@@ -740,7 +740,7 @@ pub fn dialog<R>(
     open: &mut bool,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
-    // Dim what's behind so the dialog reads as modal.
+    // Blur (or dim) what's behind so the dialog reads as modal.
     let screen = ctx.screen_rect();
     egui::Area::new(egui::Id::new((id, "scrim")))
         .order(egui::Order::Middle)
@@ -748,7 +748,7 @@ pub fn dialog<R>(
         .interactable(true)
         .show(ctx, |ui| {
             let (_, r) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(screen, 0, Color32::from_black_alpha(if p.dark { 140 } else { 70 }));
+            crate::backdrop::paint(ctx, ui.painter(), screen, p.dark, egui::Id::new(id));
             r
         });
     let mut close = false;

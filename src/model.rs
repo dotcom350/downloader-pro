@@ -326,6 +326,9 @@ pub struct Settings {
     /// main window isn't in front.
     #[serde(default = "yes")]
     pub progress_popup: bool,
+    /// Blur what's behind dialogs (otherwise it is only darkened).
+    #[serde(default = "yes")]
+    pub blur_dialogs: bool,
     /// The same window says when a download finishes, with buttons to open
     /// the file or its folder.
     #[serde(default = "yes")]
@@ -368,6 +371,7 @@ impl Default for Settings {
             auto_update: true,
             background_hint_shown: false,
             progress_popup: true,
+            blur_dialogs: true,
             finished_popup: true,
             popup_corner: Corner::BottomRight,
             popup_close_secs: 10,
@@ -591,6 +595,7 @@ mod tests {
         assert!(s.settings.run_in_background && s.settings.fixed_dir.is_none());
         // ...and get the floating progress window and "finished" notice.
         assert!(s.settings.progress_popup && s.settings.finished_popup && !s.settings.windows_notice);
+        assert!(s.settings.blur_dialogs);
         assert_eq!((s.settings.popup_corner, s.settings.popup_close_secs), (Corner::BottomRight, 10));
     }
 

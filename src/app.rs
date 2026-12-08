@@ -1887,6 +1887,11 @@ impl App {
                             }
                         }
                     });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        theme::switch(ui, &p, &mut s.blur_dialogs, t("settings.blur_dialogs"));
+                        ui.label(t("settings.blur_dialogs"));
+                    });
                     ui.label(RichText::new(t("settings.applies_now")).small().color(p.muted));
                     ui.add_space(14.0);
                     views::section_label(ui, &p, t("settings.download_folder"));
@@ -2405,7 +2410,7 @@ impl App {
         }
         let shot = ctx.input(|i| {
             i.raw.events.iter().find_map(|e| match e {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                egui::Event::Screenshot { image, user_data, .. } if !crate::backdrop::is_ours(user_data) => Some(image.clone()),
                 _ => None,
             })
         });
@@ -2429,6 +2434,7 @@ impl App {
 
     /// Light/dark/high-contrast and language upkeep, once per frame.
     fn keep_look(&mut self, ctx: &egui::Context) {
+        crate::backdrop::set_enabled(self.saved.settings.blur_dialogs);
         if self.last_sys_check.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
             self.last_sys_check = Some(Instant::now());
             self.high_contrast = theme::system_high_contrast();

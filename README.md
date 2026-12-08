@@ -97,6 +97,7 @@ app/
 │   ├── app.rs         estado, acciones, diálogos y bucle de cada fotograma
 │   ├── app_views.rs   ventana principal: panel lateral, cabecera, portada, tarjetas, filtros, tabla, detalles, barra de estado
 │   ├── app_activity.rs ventana de actividad (progreso y aviso al terminar), /status para la extensión, «Borrar todos los datos»
+│   ├── backdrop.rs    fondo desenfocado detrás de los diálogos (captura de la ventana, desenfoque en la CPU)
 │   ├── theme.rs       tokens de diseño (colores, espacios, radios), fuentes Inter, iconos, controles propios
 │   ├── i18n.rs        textos en inglés/español (locales/*.json), formatos de números y fechas
 │   ├── model.rs       datos guardados: descargas, ajustes (incluido idioma y tema), categorías
@@ -254,6 +255,7 @@ Funciona en Chrome, Edge, Brave y Opera (Manifest V3). Sus permisos no cambiaron
   - Cerrar la ventana no cierra la app: se minimiza, sale de la barra de tareas y de Alt+Tab, y sigue descargando, recibiendo los enlaces del navegador y haciendo funcionar la cola y el programador. La primera vez lo avisa con una notificación. Se desactiva en Configuración → General → En segundo plano.
   - Icono en el área de notificación: clic para abrir la ventana; clic derecho → «Abrir Downloader Pro» / «Salir». «Salir» pausa las descargas activas, guarda y cierra de verdad.
   - Inicio con Windows en segundo plano (`--background`): lo activa el instalador y se cambia en Configuración → General.
+  - **Fondo desenfocado** (`backdrop.rs`): detrás de cada diálogo (Configuración, Acerca de, borrar, programador…) la ventana se ve desenfocada en vez de solo oscurecida. egui no puede desenfocar lo que dibuja, así que al abrirse un diálogo la app se fotografía una vez sin él (`ViewportCommand::Screenshot`; ese único fotograma el diálogo se aparta con `set_transform_layer`), reduce la foto a unos 400 píxeles de ancho, le aplica tres desenfoques de caja (parecen uno gaussiano) y la dibuja estirada, con suavizado y un tinte del tema. Se reutiliza mientras haya un diálogo abierto y se repite si cambia el tamaño de la ventana. Se desactiva en Configuración → General («Desenfocar el fondo de las ventanas»); entonces el fondo solo se oscurece, como antes.
   - **Ventana de actividad** (`app_activity.rs`): mientras hay descargas y la ventana principal no está delante (en segundo plano, minimizada o detrás de otra), aparece una ventana pequeña sin bordes, siempre encima, en una esquina de la pantalla. Tiene «Descargando N archivos», cada descarga con su barra, porcentaje, tamaño, velocidad y tiempo restante (hasta 4, y «y N más»), y los botones «Abrir Downloader Pro» y cerrar. Al terminar una descarga, **esa misma ventana** pasa a «Descarga terminada» con «Abrir» y «Ver en la carpeta» (o dice que no pudo terminar). Se cierra sola a los 10 s si no queda nada descargando, o con la ×; vuelve con la siguiente descarga. No aparece mientras está abierta la ventana flotante de descarga.
   - **Configuración → Avisos:** ventana de progreso sí/no, aviso al terminar sí/no, cerrar el aviso a los 5, 10 o 30 s o dejarlo hasta cerrarlo, notificación de Windows además (sin el aviso propio, la notificación sale igual cuando la app está en segundo plano) y la esquina (abajo o arriba, derecha o izquierda).
   - Con la ventana de progreso desactivada y la app en segundo plano, también se avisa con una notificación al empezar una descarga desde la ventana flotante.
@@ -336,9 +338,9 @@ uninstall.exe --uninstall [--silent] [--remove-data]
 
 ## 6. Pruebas
 
-`cargo test --workspace` ejecuta 32 pruebas:
+`cargo test --workspace` ejecuta 33 pruebas:
 
-- **App (25):**
+- **App (26):**
   - categorías por extensión y nombres a partir de URL;
   - enlaces copiados;
   - HLS;
@@ -351,6 +353,7 @@ uninstall.exe --uninstall [--silent] [--remove-data]
   - lectura de ajustes antiguos sin idioma (y que reciben la ventana de progreso y el aviso al terminar);
   - las partes de una descarga sin terminar (propias y de yt-dlp) sin incluir nunca un archivo terminado;
   - «Borrar todos los datos»: borra la carpeta de datos y las partes, y conserva el archivo terminado.
+  - el desenfoque del fondo: imagen pequeña y transición suave en un borde blanco y negro;
 - **Instalador (7):**
   - textos completos en los dos idiomas;
   - códigos de idioma;

@@ -152,6 +152,7 @@
   "settings.language": "Language",
   "settings.appearance": "Appearance",
   "settings.applies_now": "Language and appearance apply right away.",
+  "settings.blur_dialogs": "Blur what’s behind windows",
   "settings.download_folder": "Download folder",
   "settings.folder_hint": "Each category is saved in its own subfolder.",
   "settings.watch_clipboard": "Offer to download links I copy",
